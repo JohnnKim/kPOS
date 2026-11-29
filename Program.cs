@@ -45,7 +45,9 @@ internal static class Program
         }
 
         string? overridePath = Environment.GetEnvironmentVariable("KPOS_DATA_DIRECTORY");
-        string settings = args.Contains("--setup") && !string.IsNullOrWhiteSpace(overridePath)
+        bool showSetup = args.Contains("--setup") || args.Length == 0 &&
+            string.Equals(Path.GetFileName(InstallationExecutable), "kPOS-Setup.exe", StringComparison.OrdinalIgnoreCase);
+        string settings = showSetup && !string.IsNullOrWhiteSpace(overridePath)
             ? Path.Combine(overridePath, "installation-folder.txt") : RegisterInstallation.SettingsPath;
         if (args.Length == 5 && args[0] == "--open-installed" && int.TryParse(args[1], out int parent) && parent > 0 &&
             long.TryParse(args[2], out long parentStarted) && parentStarted > 0)
@@ -60,9 +62,9 @@ internal static class Program
             catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
             { MessageBox.Show(error.Message, "kPOS could not reopen"); return; }
         }
-        if (args.Contains("--setup"))
+        if (showSetup)
         {
-            using var setup = new InstallationForm(settings, InstallationExecutable, initialDirectory: overridePath);
+            using var setup = new InstallationForm(settings, InstallationExecutable, initialDirectory: overridePath ?? RegisterFolders.FindExisting(settings)?.Root);
             if (setup.ShowDialog() != DialogResult.OK) return;
             overridePath = setup.InstalledFolders!.Root;
             try { if (RegisterInstallation.StartInstalledIfDifferent(setup.InstalledFolders, settings)) return; }

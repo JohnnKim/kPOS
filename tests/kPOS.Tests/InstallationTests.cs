@@ -103,6 +103,8 @@ public sealed class InstallationTests
         using var fixture = new Folders();
         string programs = Path.Combine(fixture.Root, "Start Menu Programs");
         string shortcut = Path.Combine(programs, "kPOS.lnk");
+        string desktop = Directory.CreateDirectory(Path.Combine(fixture.Root, "Desktop")).FullName;
+        string desktopIcon = Path.Combine(desktop, "kPOS.lnk");
         string original = Path.Combine(fixture.Source.Root, "kPOS.exe");
         string moved = Path.Combine(fixture.Target, "kPOS.exe");
         Directory.CreateDirectory(fixture.Source.Root);
@@ -112,14 +114,22 @@ public sealed class InstallationTests
         string key = @"Software\kPOS.RegistrationTest." + Guid.NewGuid().ToString("N");
         try
         {
-            WindowsAppRegistration.Register(original, programs, Registry.CurrentUser, key);
+            WindowsAppRegistration.Register(original, programs, Registry.CurrentUser, key, desktop);
             Assert.AreEqual(original, ReadTarget(shortcut));
+            Assert.IsFalse(File.Exists(desktopIcon));
+            WindowsAppRegistration.Register(original, programs, Registry.CurrentUser, key, desktop, true);
+            Assert.AreEqual(original, ReadTarget(desktopIcon));
             File.Delete(shortcut);
-            WindowsAppRegistration.Register(original, programs, Registry.CurrentUser, key);
+            WindowsAppRegistration.Register(original, programs, Registry.CurrentUser, key, desktop);
             Assert.AreEqual(original, ReadTarget(shortcut));
 
-            WindowsAppRegistration.Register(moved, programs, Registry.CurrentUser, key);
+            WindowsAppRegistration.Register(moved, programs, Registry.CurrentUser, key, desktop);
             Assert.AreEqual(moved, ReadTarget(shortcut));
+            Assert.AreEqual(moved, ReadTarget(desktopIcon));
+            WindowsAppRegistration.Register(moved, programs, Registry.CurrentUser, key, desktop, false);
+            Assert.IsFalse(File.Exists(desktopIcon));
+            WindowsAppRegistration.Register(moved, programs, Registry.CurrentUser, key, desktop);
+            Assert.IsFalse(File.Exists(desktopIcon));
             using var entry = Registry.CurrentUser.OpenSubKey(key)!;
             Assert.AreEqual("kPOS", entry.GetValue("DisplayName"));
             Assert.AreEqual(fixture.Target, entry.GetValue("InstallLocation"));

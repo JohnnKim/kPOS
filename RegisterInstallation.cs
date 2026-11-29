@@ -27,7 +27,7 @@ internal static class RegisterInstallation
         "kPOS", "installation-folder.txt");
     public static string DefaultDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "kPOS");
 
-    public static string? Install(RegisterFolders folders, string settings, string? executable)
+    public static string? Install(RegisterFolders folders, string settings, string? executable, bool? createDesktopIcon = null)
     {
         folders.Create();
         using var session = RegisterSession.Open(folders);
@@ -45,7 +45,7 @@ internal static class RegisterInstallation
             if (previous is not null) folders.RestoreExecutable(previous);
             throw;
         }
-        return executable is null ? null : WindowsAppRegistration.TryRegister(folders, settings);
+        return executable is null ? null : WindowsAppRegistration.TryRegister(folders, settings, createDesktopIcon);
     }
 
     public static void ValidateDestination(RegisterFolders source, string destination)

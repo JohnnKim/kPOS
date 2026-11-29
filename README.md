@@ -4,7 +4,7 @@ Native Windows point-of-sale and back-office software for independent liquor sto
 
 ## Install or update
 
-- **New installation.** Download the Windows x64 ZIP, extract `kPOS.exe`, and open it to start setup. Choose the default folder or select an installation folder. The package includes the .NET runtime. [GitHub releases](https://github.com/JohnnKim/kPOS/releases)
+- **New installation.** Download and run **kPOS-Setup.exe** for Windows x64. Choose the installation folder and leave **Create a desktop icon** checked if you want a shortcut. The package includes the .NET runtime. [GitHub releases](https://github.com/JohnnKim/kPOS/releases)
 - **Existing installation.** Open **Settings → Updates → Check for Updates**, then choose **Install and Restart**. kPOS backs up the database before a schema upgrade.
 - **Windows app listing.** Starting with preview 52, setup and startup register kPOS for the current Windows account. Search for **kPOS** in Start to launch it, or look under **Settings → Apps → Installed apps** for its version.
 

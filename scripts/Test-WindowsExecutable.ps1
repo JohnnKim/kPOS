@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)]
     [string] $Executable,
 
+    [string] $SetupExecutable,
+
     [string] $PreviousExecutable,
 
     [string] $UpdateArchive,
@@ -402,7 +404,10 @@ public static class KposExecutableTest
         try
         {
             var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)), Desktop = desktopName };
-            var command = new StringBuilder("\"" + executable + (setup ? "\" --setup" : storeTerminal ? "\" --store-terminal" : "\" --remote"));
+            string arguments = storeTerminal ? " --store-terminal" : " --remote";
+            if (setup)
+                arguments = Path.GetFileName(executable).Equals("kPOS-Setup.exe", StringComparison.OrdinalIgnoreCase) ? "" : " --setup";
+            var command = new StringBuilder("\"" + executable + "\"" + arguments);
             ProcessInfo process;
             if (!CreateProcess(executable, command, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero,
                 Path.GetDirectoryName(executable), ref startup, out process)) throw new Win32Exception();
@@ -415,6 +420,7 @@ public static class KposExecutableTest
                     WaitUntil(() => ContainsText(installer, "Welcome to kPOS"), "explain the installation before choosing a folder");
                     Send(WaitForChildWithText(installer, "&Next"), 0x00F5, 0);
                     WaitUntil(() => HasText(installer, Environment.GetEnvironmentVariable("KPOS_DATA_DIRECTORY")), "show the selected installation folder");
+                    WaitUntil(() => TextIsInBounds(installer, "Create a &desktop icon"), "show the desktop icon choice");
                     Send(WaitForChildWithText(installer, "&Install"), 0x00F5, 0);
                     WaitUntil(() => ContainsText(installer, "kPOS is ready."), "finish the guided installation");
                     Send(WaitForChildWithText(installer, "&Finish"), 0x00F5, 0);
@@ -906,7 +912,10 @@ try {
     if (Test-Path -LiteralPath (Join-Path $smokeData.FullName 'Database')) {
         throw 'The home terminal must not create a register database.'
     }
-    if (-not $PreviousExecutable) { [KposExecutableTest]::RunHome($source, $true) }
+    if (-not $PreviousExecutable) {
+        $installer = if ($SetupExecutable) { $SetupExecutable } else { $source }
+        [KposExecutableTest]::RunHome($installer, $true)
+    }
     $installed = Join-Path $smokeData.FullName 'kPOS.exe'
     $previous = "$installed.previous"
     if ($PreviousExecutable) {

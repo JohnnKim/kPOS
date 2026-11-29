@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $zipName = "kPOS-$Version-win-x64.zip"
 $checksumName = "$zipName.sha256"
 $destination = New-Item -ItemType Directory -Force -Path $OutputDirectory
-foreach ($name in $zipName, $checksumName) {
+foreach ($name in $zipName, $checksumName, 'kPOS-Setup.exe') {
     if (Test-Path -LiteralPath (Join-Path $destination.FullName $name)) {
         throw "Release asset already exists: $name"
     }
@@ -41,7 +41,9 @@ try {
     Expand-Archive -LiteralPath $archive -DestinationPath $extracted
     $executable = Join-Path $extracted 'kPOS.exe'
     (Get-Item -LiteralPath $executable).IsReadOnly = $true
-    & (Join-Path $PSScriptRoot 'Test-WindowsExecutable.ps1') -Executable $executable
+    $setup = Join-Path $staging.FullName 'kPOS-Setup.exe'
+    Copy-Item -LiteralPath $executable -Destination $setup
+    & (Join-Path $PSScriptRoot 'Test-WindowsExecutable.ps1') -Executable $executable -SetupExecutable $setup
     # Use a lower-version copy of the same build to exercise Windows executable replacement.
     if ([version]($Version.Split('-')[0]) -gt [version]'0.0.0') {
         $previous = Join-Path $staging.FullName 'previous'
@@ -57,7 +59,7 @@ try {
     $checksum = Join-Path $staging.FullName $checksumName
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath $checksum -Encoding ascii -Value "$hash  $zipName"
-    Move-Item -LiteralPath $archive, $checksum -Destination $destination.FullName
+    Move-Item -LiteralPath $archive, $checksum, $setup -Destination $destination.FullName
     Copy-Item -LiteralPath $launcher, $guide, $remoteLauncher, $storeLauncher, $storeGuide, $hardwareGuide -Destination $destination.FullName
     Write-Output "Built and verified $zipName"
 }

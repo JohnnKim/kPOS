@@ -11,6 +11,7 @@ internal sealed class InstallationForm : PosForm
     private readonly Button back = PosView.Button("&Back", size: 11);
     private readonly Button browse = PosView.Button("&Browse…", size: 11);
     private readonly Button cancel = PosView.Button("&Cancel", size: 11);
+    private readonly CheckBox desktopIcon = new() { Text = "Create a &desktop icon", AutoSize = true, Checked = true };
     private readonly ProgressBar progress = new() { Dock = DockStyle.Fill, Visible = false, Style = ProgressBarStyle.Marquee };
     private int step;
     private bool installing;
@@ -23,7 +24,7 @@ internal sealed class InstallationForm : PosForm
         this.executable = executable;
         this.locate = locate;
         Text = "kPOS Setup";
-        ClientSize = new Size(690, 355);
+        ClientSize = new Size(690, 400);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = PosView.Canvas;
         MinimizeBox = MaximizeBox = false;
@@ -34,6 +35,7 @@ internal sealed class InstallationForm : PosForm
         HomeTerminalView.Row(layout, description, fill: true);
         HomeTerminalView.Row(layout, directory);
         HomeTerminalView.Row(layout, HomeTerminalView.Actions(browse));
+        HomeTerminalView.Row(layout, desktopIcon);
         HomeTerminalView.Row(layout, progress);
         HomeTerminalView.Row(layout, HomeTerminalView.Actions(back, next, cancel));
         Controls.Add(layout);
@@ -55,6 +57,7 @@ internal sealed class InstallationForm : PosForm
     {
         directory.Visible = browse.Visible = step == 1;
         back.Visible = step == 1;
+        desktopIcon.Visible = step == 1 && !locate;
         cancel.Visible = step < 2;
         next.Text = step switch { 0 => "&Next", 1 => locate ? "&Open Register" : "&Install", _ => "&Finish" };
         description.Text = step switch
@@ -81,10 +84,11 @@ internal sealed class InstallationForm : PosForm
             if (!File.Exists(folders.Database) && Directory.Exists(folders.Root) && Directory.EnumerateFileSystemEntries(folders.Root).Any())
                 throw new IOException("Choose a new or empty folder for a new installation.");
             installing = true;
-            next.Enabled = back.Enabled = browse.Enabled = directory.Enabled = cancel.Enabled = false;
+            next.Enabled = back.Enabled = browse.Enabled = desktopIcon.Enabled = directory.Enabled = cancel.Enabled = false;
             progress.Visible = true;
             description.Text = "Installing kPOS and checking the database…";
-            registrationError = await Task.Run(() => RegisterInstallation.Install(folders, settings, executable));
+            bool? createIcon = locate ? null : desktopIcon.Checked;
+            registrationError = await Task.Run(() => RegisterInstallation.Install(folders, settings, executable, createIcon));
             InstalledFolders = folders;
             step = 2;
             RefreshStep();
@@ -95,7 +99,7 @@ internal sealed class InstallationForm : PosForm
         {
             installing = false;
             progress.Visible = false;
-            next.Enabled = back.Enabled = browse.Enabled = directory.Enabled = cancel.Enabled = true;
+            next.Enabled = back.Enabled = browse.Enabled = desktopIcon.Enabled = directory.Enabled = cancel.Enabled = true;
         }
     }
 
