@@ -73,16 +73,22 @@ internal sealed class OrderForm : PosForm
 
         var layout = HomeTerminalView.Layout();
         HomeTerminalView.Row(layout, PosView.Label("Orders", 24, FontStyle.Bold));
-        HomeTerminalView.Row(layout, PosView.FilterRow(Caption("&Distributor"), distributor, Caption("F&ind"), search, Caption("Sor&t"), sort));
-        HomeTerminalView.Row(layout, PosView.FilterRow(Caption("Sales period"), week, month, Caption("&Through"), through,
-            Caption("Days to co&ver"), coverage, reset));
+        HomeTerminalView.Row(layout, PosView.FilterFields(("&Distributor", distributor), ("F&ind", search), ("Sor&t", sort)));
+        var periods = PosView.FilterRow(week, month);
+        periods.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        periods.WrapContents = false;
+        periods.Dock = DockStyle.None;
+        HomeTerminalView.Row(layout, PosView.FilterFields(("Sales period", periods),
+            ("&Through", through), ("Days to co&ver", coverage)));
         HomeTerminalView.Row(layout, PosView.Frame(grid, Padding.Empty), fill: true);
         HomeTerminalView.Row(layout, status);
 
         var close = PosView.Button("Close", size: 10);
         close.DialogResult = DialogResult.Cancel;
         var receive = PosView.Button("&Receive Order…", size: 10);
-        HomeTerminalView.Row(layout, PosView.FilterRow(purchase, receive, apply, close));
+        var commands = PosView.FilterRow(apply, reset, purchase, receive, close);
+        commands.WrapContents = false;
+        HomeTerminalView.Row(layout, commands);
         CancelButton = close;
         Controls.Add(layout);
         ConfigureGrid();
@@ -152,8 +158,8 @@ internal sealed class OrderForm : PosForm
         Add(UnitsColumn, 104, 88, "Use Left/Right to change units and Up/Down to move between items.", editable: true);
         grid.Columns[UnitsColumn]!.DefaultCellStyle.BackColor = Color.FromArgb(226, 240, 254);
         grid.Columns[UnitsColumn]!.DefaultCellStyle.Font = PosView.Text(11, FontStyle.Bold);
-        AddStep("Decrease", "▼");
-        AddStep("Increase", "▲");
+        AddStep("Decrease", "−");
+        AddStep("Increase", "+");
         tooltips.SetToolTip(grid, "Double-click an item to view details. Up/Down selects an item. Left/Right changes Order Units.");
 
         grid.CellValueNeeded += (_, e) =>
@@ -189,13 +195,12 @@ internal sealed class OrderForm : PosForm
                 long.TryParse(Convert.ToString(e.Value, CultureInfo.InvariantCulture), out long value))
                 SetUnits(visible[e.RowIndex], value);
         };
-        grid.CellContentClick += (_, e) =>
+        grid.CellMouseDown += (_, e) =>
         {
-            if ((uint)e.RowIndex >= (uint)visible.Length || e.ColumnIndex < 0) return;
+            if (e.Button != MouseButtons.Left || (uint)e.RowIndex >= (uint)visible.Length || e.ColumnIndex < 0 || !grid.EndEdit()) return;
             string column = grid.Columns[e.ColumnIndex].Name;
             if (column is "Decrease" or "Increase")
             {
-                grid.CurrentCell = grid.Rows[e.RowIndex].Cells[UnitsColumn];
                 Step(visible[e.RowIndex], column == "Increase" ? 1 : -1);
             }
         };
@@ -227,7 +232,8 @@ internal sealed class OrderForm : PosForm
 
         void AddStep(string name, string symbol) => grid.Columns.Add(new DataGridViewButtonColumn
         {
-            Name = name, HeaderText = symbol, Text = symbol, ToolTipText = $"{name} order units by one",
+            FlatStyle = FlatStyle.Flat, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter, BackColor = PosView.Light, ForeColor = PosView.Navy, Padding = new Padding(1), Font = PosView.Text(13, FontStyle.Bold) },
+            Name = name, HeaderText = "", Text = symbol, ToolTipText = $"{name} order units by one",
             UseColumnTextForButtonValue = true, Width = 40, MinimumWidth = 33,
             AutoSizeMode = DataGridViewAutoSizeColumnMode.None, SortMode = DataGridViewColumnSortMode.NotSortable
         });
@@ -237,7 +243,7 @@ internal sealed class OrderForm : PosForm
     {
         if (grid.ContainsFocus && !grid.IsCurrentCellInEditMode && Selected is OrderItem item)
         {
-            if (key is Keys.Left or Keys.Right && grid.CurrentCell?.OwningColumn?.Name == UnitsColumn)
+            if (key is Keys.Left or Keys.Right && grid.CurrentCell?.OwningColumn?.Name is UnitsColumn or "Increase" or "Decrease")
             {
                 Step(item, key == Keys.Right ? 1 : -1);
                 return true;
@@ -245,6 +251,11 @@ internal sealed class OrderForm : PosForm
             if (key is Keys.Add or Keys.Subtract)
             {
                 Step(item, key == Keys.Add ? 1 : -1);
+                return true;
+            }
+            if (key is Keys.Space or Keys.Enter && grid.CurrentCell?.OwningColumn?.Name is "Increase" or "Decrease")
+            {
+                Step(item, grid.CurrentCell.OwningColumn.Name == "Increase" ? 1 : -1);
                 return true;
             }
             if (key == Keys.Enter && grid.CurrentCell?.OwningColumn?.Name != UnitsColumn)
@@ -468,7 +479,6 @@ internal sealed class OrderForm : PosForm
 
     private static bool IsOrderError(Exception error) => error is SqliteException or IOException or UnauthorizedAccessException or
         HttpRequestException or ArgumentException or InvalidOperationException or OperationCanceledException;
-    private static Label Caption(string text) => PosView.Label(text, 11);
     private static string Format(long? number) => number?.ToString("N0") ?? "—";
 
     protected override void Dispose(bool disposing)

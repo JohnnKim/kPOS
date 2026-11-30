@@ -12,17 +12,18 @@ internal sealed class StoreTerminalForm : PosForm
     private readonly TextBox pin = new();
     private readonly TextBox key = new() { UseSystemPasswordChar = true };
     private readonly TextBox terminalName = new() { MaxLength = 64, Text = Environment.MachineName };
-    private readonly TextBox scanner = new() { AccessibleName = "Scan item", MaxLength = 100, Font = PosView.Text(20) };
-    private readonly CheckBox cases = new() { Text = "Case sale · F10", AutoSize = true, Font = PosView.Text(10) };
+    private readonly RegisterForm register;
     private readonly Label connection = PosView.Label("● Off", 12, FontStyle.Bold, PosView.Muted);
-    private readonly Label store = PosView.Label("Connect this checkout station to the store host.", 11);
     private readonly Label feedback = PosView.Label("Use Copy Store Pairing on Host Terminal.", 11);
-    private readonly Label due = PosView.BannerAmount("$0.00", 18);
-    private readonly Label caption = PosView.Label("TOTAL DUE",10, FontStyle.Bold, Color.White);
-    private readonly Label last = PosView.Label("", 10 ,FontStyle.Bold);
-    private readonly Label salesTax = PosView.Label("Sales Tax  $0.00", 10);
-    private readonly DataGridView grid = HomeTerminalView.Grid();
-    private readonly List<Button> actions = [];
+    internal bool CaseSale { get; private set; }
+    internal Sale Ticket => sale;
+    internal TaxSettings Taxes => info?.Taxes ?? new(info?.TaxRate ?? 0);
+    internal RegisterKeys Shortcuts => KeysProfile;
+    internal bool Active { get; private set; }
+    internal bool CanScan => Ready && pending is null && (!working || scanning);
+    internal string Indicator => connection.Text;
+    internal Color IndicatorColor => connection.ForeColor;
+    internal string Status => feedback.Text;
     private readonly Queue<(string Code, bool Case)> scans = new();
     private readonly CancellationTokenSource closing = new();
     private readonly System.Windows.Forms.Timer pulse = new() { Interval = 15000 };
@@ -51,16 +52,18 @@ internal sealed class StoreTerminalForm : PosForm
     private bool heartbeatWorking;
     private bool disposed;
     private bool profileFailed;
-    private Control? connectionFields;
+
     private bool Ready => client is not null && info?.Role == "Store Terminal" && !profileFailed;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Func<bool>? ConfirmClose { get; set; }
 
-    public StoreTerminalForm(string? profilePath = null)
+    public StoreTerminalForm(RegisterForm register, string? profilePath = null, bool station = false)
     {
+        this.register = register;
+        Active = station;
         this.profilePath = profilePath ?? StoreTerminalProfile.DefaultPath;
-        Text = "kPOS — Store Terminal (LAN)"; ClientSize = new Size(1240, 680); StartPosition = FormStartPosition.CenterScreen;
-        BackColor = PosView.Canvas; store.MaximumSize = feedback.MaximumSize = new Size(1080, 0); last.MaximumSize = new Size(310, 0);
+        Text = "LAN Connect"; ClientSize = new Size(680, 400); StartPosition = FormStartPosition.CenterScreen;
+        BackColor = PosView.Canvas; feedback.MaximumSize = new Size(620, 0);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(this.profilePath))!);
@@ -71,85 +74,55 @@ internal sealed class StoreTerminalForm : PosForm
             if(profile.Id == Guid.Empty || pending is not null && (pending.Quote.TerminalId != profile.Id || pending.Commit.TerminalId != profile.Id || pending.Quote.Id != pending.Commit.QuoteId))
                 throw new InvalidDataException("Terminal recovery details do not match this station. Keep the files for recovery.");
             terminalName.Text = profile.Name;
+            Active |= profile.UseLan;
+            url.Text = profile.Address ?? "";
             TerminalRecovery.Write(this.profilePath, profile);
             if(pending is not null)
-            { sale = Sale.FromLines(pending.Quote.Lines, pending.Quote.TaxExempt); saleId = pending.Quote.SaleId; url.Text = pending.StoreUrl; feedback.Text = "Unconfirmed checkout restored. Connect to the original store, then Retry Confirmation. Do not take payment again."; }
+            { Active = true; sale = Sale.FromLines(pending.Quote.Lines, pending.Quote.TaxExempt); saleId = pending.Quote.SaleId; url.Text = pending.StoreUrl; feedback.Text = "Unconfirmed checkout restored. Connect to the original store, then Retry Confirmation. Do not take payment again."; }
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        { profileFailed = true; feedback.Text = "This terminal is already open or its recovery files cannot be read. " + error.Message; }
+        { Active = true; profileFailed = true; feedback.Text = "This terminal is already open or its recovery files cannot be read. " + error.Message; }
 
         var paste = PosView.Button("Paste Store Pairing", size: 11);
         paste.Click += (_, _) => { try { TerminalPairing.Paste(Clipboard.GetText(), true, url, pin, key); } catch(ArgumentException error) { feedback.Text = error.Message; } };
         var connect = PosView.Button("Connect to Host", true, 11);
-        SaleItemMenu.Attach(grid,()=>Ready&&!working&&pending is null,
-            ("Edit Quantity",()=>_=RunAsync(QuantityAsync)),("Discount",()=>_=RunAsync(DiscountAsync)),
-            ("Refund Item",()=>_=RunAsync(RefundAsync)),("Toggle Item Sales Tax",()=>_=RunAsync(()=>ToggleTaxAsync(true))),
-            ("Delete Item",()=>_=RunAsync(DeleteAsync)));
-        connect.Click += async (_, _) => await RunAsync(ConnectAsync);
+        connect.Click += async (_, _) =>
+        {
+            await RunAsync(ConnectAsync);
+            if (Ready) { Hide(); register.PostIfOpen(register.ReturnToScanner); }
+        };
         var disconnect = PosView.Button("Disconnect", size: 11);
         disconnect.Click += async (_, _) =>
         {
-            if(working) { feedback.Text = "Wait for the current request to finish."; return; }
-            await DisconnectAsync(); if(!IsDisposed) Render();
+            if (working || sale.Lines.Count > 0 || pending is not null) { feedback.Text = "Finish the current sale before disconnecting."; return; }
+            if (profile is null || profileFailed) return;
+            try
+            {
+                var updated = profile with { UseLan = false };
+                TerminalRecovery.Write(this.profilePath, updated);
+                profile = updated;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { feedback.Text = error.Message; return; }
+            await DisconnectAsync();
+            Active = station;
+            Render();
+            Hide();
         };
-        var setup = HomeTerminalView.Fields(("Terminal name", terminalName), ("Store address", url), ("Certificate SHA256", pin), ("Store checkout key", key));
-        connectionFields = setup;
-        setup.Visible = false;
-        var setupToggle = PosView.Button("Connection Setup", size: 11); setupToggle.Click += (_, _) => setup.Visible = !setup.Visible;
-        grid.AutoGenerateColumns = false; grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill; grid.ScrollBars = ScrollBars.Both;
-        grid.AccessibleName = "Shared store sale";
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Line", HeaderText = "#", FillWeight = 32, MinimumWidth = 36 });
-        grid.Columns["Line"]!.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Item", HeaderText = "Current Sale", FillWeight = 180, MinimumWidth = 120 });
-        foreach(var col in new[] { ("Size", 65f, 65), ("Qty", 42f, 44), ("Unit Price", 78f, 80), ("Discount", 82f, 85), ("Amount", 82f, 85) }) grid.Columns.Add(new DataGridViewTextBoxColumn { Name = col.Item1, HeaderText = col.Item1, FillWeight = col.Item2, MinimumWidth = col.Item3 });
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68)); body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var saleArea = HomeTerminalView.Layout();
-        saleArea.Padding = Padding.Empty;
-        HomeTerminalView.Row(saleArea, grid, true);
-        body.Controls.Add(saleArea, 0, 0);
-        var summary = HomeTerminalView.Layout(); summary.Padding = new Padding(2); summary.BackColor = PosView.Light;
-        var banner = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = PosView.Navy, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, Padding = new Padding(6, 2, 6, 2) }; banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        caption.Anchor = AnchorStyles.Left; due.MinimumSize = new Size(0, 26); due.Height = 28; due.Dock = DockStyle.Fill; banner.Controls.Add(caption, 0, 0); banner.Controls.Add(due, 1, 0);
-        HomeTerminalView.Row(summary, banner);
-        HomeTerminalView.Row(summary, salesTax);
-        HomeTerminalView.Row(summary, HomeTerminalView.Actions(Action("Checkout · F9", CheckoutAsync, true, true), Action("Retry Confirmation", CheckoutAsync, compact: true)));
-        HomeTerminalView.Row(saleArea, HomeTerminalView.Actions(Action("Quantity · Q", QuantityAsync), Action("Refund · RF", RefundAsync), Action("Delete · F5", DeleteAsync)));
-        HomeTerminalView.Row(saleArea, HomeTerminalView.Actions(Action("Item Lookup · F3", LookupAsync), Action("Refresh Prices", RefreshPricesAsync), Action("Void Sale · F4", VoidAsync)));
-        HomeTerminalView.Row(summary, last);
-        var receipt = PosView.Button("Last Receipt", size: 9); receipt.AutoSize = true; receipt.AutoSizeMode = AutoSizeMode.GrowAndShrink; receipt.MinimumSize = Size.Empty; receipt.Click += (_, _) => ShowReceipt();  receipt.Padding = new Padding(6, 1, 6, 1);
-        var printerSettings = PosView.Button("Printer / Drawer", size: 9); printerSettings.AutoSize = true; printerSettings.AutoSizeMode = AutoSizeMode.GrowAndShrink; printerSettings.MinimumSize = Size.Empty; printerSettings.Click += (_, _) => ShowHardwareSettings();  printerSettings.Padding = new Padding(6, 1, 6, 1);
-        HomeTerminalView.Row(summary, HomeTerminalView.Actions(receipt, printerSettings));
-        foreach(Control row in summary.Controls) { row.Margin = Padding.Empty; row.Padding = Padding.Empty; }
-        summary.Dock = DockStyle.Fill; summary.AutoScroll = false; body.Controls.Add(summary, 1, 0);
-        var layout = HomeTerminalView.Layout(); layout.Padding = new Padding(8, 4, 8, 4);
-        var heading = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(0, 2, 8, 6) };
-        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        heading.Controls.Add(PosView.Label("kPOS · Store Terminal", 22, FontStyle.Bold), 0, 0);
-        heading.Controls.Add(new RegisterClock { ForeColor = PosView.Ink, AutoSize = true, TextAlign = ContentAlignment.MiddleRight, Anchor = AnchorStyles.Right, Padding = new Padding(0, 2, 6, 6), Margin = new Padding(0, 0, 4, 4) }, 1, 0);
-        HomeTerminalView.Row(layout, heading);
-        HomeTerminalView.Row(layout, PosView.Label("Checkout station · connects to Host Terminal in the store", 11));
-        connection.Anchor = AnchorStyles.Left;
-        connection.TextAlign = ContentAlignment.MiddleLeft;
-        HomeTerminalView.Row(layout, HomeTerminalView.Actions(connection, setupToggle, paste, connect, disconnect));
-        HomeTerminalView.Row(layout, setup);
-        HomeTerminalView.Row(layout, store);
-        HomeTerminalView.Row(layout, body, true);
-        HomeTerminalView.Row(layout, HomeTerminalView.Actions(PosView.Label("Scan item or barcode", 12, FontStyle.Bold), scanner, cases));
-        scanner.Width = 520;
-        HomeTerminalView.Row(layout, feedback);
+        var layout = HomeTerminalView.Layout();
+        HomeTerminalView.Row(layout, HomeTerminalView.Fields(("Terminal name", terminalName), ("Store address", url),
+            ("Certificate SHA256", pin), ("Store checkout key", key)));
+        HomeTerminalView.Row(layout, HomeTerminalView.Actions(connection, paste, connect, disconnect));
+        var prices = PosView.Button("Refresh prices", size: 10);
+        prices.Click += async (_, _) => await RunAsync(RefreshPricesAsync);
+        var receipt = PosView.Button("Last receipt", size: 10);
+        receipt.Click += (_, _) => ShowReceipt();
+        HomeTerminalView.Row(layout, HomeTerminalView.Actions(prices, receipt));
+        HomeTerminalView.Row(layout, feedback, fill: true);
         Controls.Add(layout);
-        scanner.KeyDown += async (_, e) =>
-        {
-            if(e.KeyCode != Keys.Enter) return;
-            e.SuppressKeyPress = true;
-            string code = scanner.Text.Trim(); scanner.Clear();
-            if(code.Length == 0 || !Ready || pending is not null) return;
-            if(KeysProfile.ActionFor(code) is string command && TypedAction(command) is Func<Task> action) { await RunAsync(action); return; }
-            if(scans.Count >= 100) { feedback.Text = "Wait for queued scans to finish."; return; }
-            scans.Enqueue((code, cases.Checked));
-            if(!working) await RunAsync(DrainScansAsync);
-        };
+        feedback.TextChanged += (_, _) => register.SyncLanStatus();
+        connection.ForeColorChanged += (_, _) => register.SyncLanStatus();
+        connection.TextChanged += (_, _) => register.SyncLanStatus();
         pulse.Tick += async (_, _) =>
         {
             if(!Ready || heartbeatWorking) return;
@@ -161,12 +134,30 @@ internal sealed class StoreTerminalForm : PosForm
         };
         pulse.Start(); Render();
 
-        Button Action(string text, Func<Task> action, bool primary = false, bool compact = false)
-        { var button = PosView.Button(text, primary, compact ? 9 : 11); if (compact) { button.AutoSize = true; button.AutoSizeMode = AutoSizeMode.GrowAndShrink; button.MinimumSize = Size.Empty;  button.Padding = new Padding(6, 1, 6, 1); } button.Click += async (_, _) => await RunAsync(action); actions.Add(button); return button; }
+    }
+
+    internal void Scan(string code)
+    {
+        if (!CanScan) return;
+        if (scans.Count >= 100) { feedback.Text = "Wait for queued scans to finish."; return; }
+        scans.Enqueue((code, CaseSale));
+        CaseSale = false;
+        if (!working) _ = RunAsync(DrainScansAsync);
+    }
+
+    internal bool CanCommand(string name) => Ready && !working && (pending is null || name == "Checkout") && TypedAction(name) is not null;
+
+    internal void Command(string name)
+    {
+        if (!Ready) { feedback.Text = "Open LAN Connect to connect to the store."; return; }
+        if (pending is not null && name != "Checkout") { feedback.Text = "Press Checkout to retry confirmation."; return; }
+        if (TypedAction(name) is Func<Task> action) _ = RunAsync(action);
+        else feedback.Text = "This action requires the host register.";
     }
 
     private async Task ConnectAsync()
     {
+        if (Ready || register.HasLocalTicket) throw new InvalidOperationException("Finish the sale and disconnect before changing stores.");
         if(profile is null || profileFailed) throw new InvalidOperationException("This station's recovery files must be available before connecting.");
         if(string.IsNullOrWhiteSpace(terminalName.Text) || terminalName.Text.Any(char.IsControl)) throw new ArgumentException("Enter a terminal name.");
         string address = url.Text.Trim();
@@ -177,10 +168,12 @@ internal sealed class StoreTerminalForm : PosForm
             if(connected.Role != "Store Terminal" || !connected.StoreCheckoutEnabled) throw new InvalidOperationException("Use Copy Store Pairing from Host Terminal with Allow Store Checkout enabled.");
             if(pending is not null && pending.StoreId != connected.StoreId) throw new InvalidOperationException("This checkout belongs to a different store. Reconnect to its original Host Terminal.");
             connected = await next.HeartbeatAsync(new(profile.Id, terminalName.Text.Trim()), closing.Token);
+            var updated = profile with { Name = terminalName.Text.Trim(), UseLan = true, Address = new Uri(address).AbsoluteUri };
+            TerminalRecovery.Write(profilePath, updated);
+            profile = updated;
             client?.Dispose(); client = next;
-            StartLive(next); next = null!; info = connected; connectedUrl = new Uri(address).AbsoluteUri;
-            profile = profile with { Name = terminalName.Text.Trim() }; TerminalRecovery.Write(profilePath, profile);
-            if(connectionFields is not null) connectionFields.Visible = false;
+            StartLive(next); next = null!; info = connected; connectedUrl = updated.Address;
+            Active = true;
             feedback.Text = pending is null ? "Connected. Ready to scan." : "Connected. Retry Confirmation without taking payment again.";
         }
         finally { next?.Dispose(); }
@@ -189,7 +182,7 @@ internal sealed class StoreTerminalForm : PosForm
     private void StartLive(HomeTerminalClient source)
     {
         live?.Cancel();live?.Dispose();live=CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-        _=source.WatchChangesAsync(revision=> { this.PostIfOpen(()=>
+        _=source.WatchChangesAsync(revision=> { register.PostIfOpen(()=>
         { if(IsDisposed||!ReferenceEquals(source,client))return;if(working||pending is not null)livePending=true;else _=RunAsync(RefreshLiveAsync, quiet: true); }); },live.Token);
     }
     private async Task RefreshLiveAsync()
@@ -236,15 +229,15 @@ internal sealed class StoreTerminalForm : PosForm
     {
         RequireEditable();
         using var window = new StoreLookupForm(client!, search);
-        if(window.ShowDialog(this) == DialogResult.OK && window.SelectedProduct is Product product)
-        { product = await client!.StoreProductAsync(product.Barcode, closing.Token); sale.Add(product, cases.Checked && product.HasCasePrice); feedback.Text = product.Description; }
+        if(window.ShowDialog(register) == DialogResult.OK && window.SelectedProduct is Product product)
+        { product = await client!.StoreProductAsync(product.Barcode, closing.Token); sale.Add(product, CaseSale && product.HasCasePrice); feedback.Text = product.Description; }
         await Task.CompletedTask;
     }
     private Task QuantityAsync()
     {
         RequireEditable(); int row = SelectedRow();
         using var window = new NumberEntryForm("Quantity", "Selling packs", sale.Lines[row].Quantity, -100, 100, 0, value => value.ToString("0"));
-        if(window.ShowDialog(this) == DialogResult.OK) sale.SetQuantity(row, (int)window.Value);
+        if(window.ShowDialog(register) == DialogResult.OK) sale.SetQuantity(row, (int)window.Value);
         return Task.CompletedTask;
     }
     private Task RefundAsync() { RequireEditable(); sale.RefundLine(SelectedRow()); return Task.CompletedTask; }
@@ -264,13 +257,13 @@ internal sealed class StoreTerminalForm : PosForm
         StoreQuote quote = pending?.Quote ?? await client!.QuoteAsync(new(profile!.Id, saleId,
             sale.Lines.Select(line => new StoreLine((line.Product.ScannedBarcode ?? line.Product.Barcode), line.IsCase, line.Quantity, line.DiscountRate, line.TaxExempt)).ToArray(), sale.GetTotals(info!.Taxes ?? new(info.TaxRate)), sale.TaxExempt), closing.Token);
         using var payment = new StorePaymentForm(quote, pending?.Commit, CommitAsync, CancelAsync);
-        payment.ShowDialog(this);
+        payment.ShowDialog(register);
         if(payment.Receipt is StoreReceipt receipt)
         {
             lastReceipt = receipt; lastLines = quote.Lines.Select(line => line with { TaxExempt = line.TaxExempt || quote.TaxExempt }).ToArray();
             hardwareCompletion = CompleteHardwareAsync(receipt, quote.Lines.Select(line => line with { TaxExempt = line.TaxExempt || quote.TaxExempt }).ToArray());
             sale.Clear(); saleId = Guid.NewGuid();
-            last.Text = receipt.Totals.Total < 0 ? $"Refund recorded: {Sale.Money(-receipt.Totals.Total)}" : $"Change due: {Sale.Money(receipt.Change)}";
+            register.LanChange(receipt.Change);
             feedback.Text = "Recorded at the store. Ready for the next sale.";
         }
         else if(pending is not null) feedback.Text = "Checkout unconfirmed. Use Retry Confirmation. Do not take payment again.";
@@ -317,46 +310,16 @@ internal sealed class StoreTerminalForm : PosForm
     }
     private void Render(int selected = -1)
     {
-        int row = selected >= 0 ? selected : grid.CurrentRow?.Index ?? -1;
-        grid.Rows.Clear();
-        foreach(var line in sale.Lines)
-        {
-            bool exempt = sale.TaxExempt || line.TaxExempt;
-            int index = grid.Rows.Add(grid.Rows.Count + 1, line.Product.Description + (line.IsCase ? $" · Case of {line.Product.UnitsPerCase}" : "") +
-                (line.Quantity < 0 ? " · RETURN" : "") + (exempt ? " · TAX VOID" : ""), line.Product.Size, line.Quantity, Sale.Money(line.Price), Sale.Money(line.Discount), Sale.Money(line.Extended));
-            if(line.Quantity < 0 || exempt)
-            {
-                var style = grid.Rows[index].DefaultCellStyle; style.ForeColor = line.Quantity < 0 ? PosView.Error : Color.Teal;
-                style.BackColor = exempt ? Color.FromArgb(225, 245, 243) : Color.FromArgb(255, 237, 237);
-                style.SelectionBackColor = line.Quantity < 0 ? PosView.Error : Color.Teal; style.SelectionForeColor = Color.White;
-            }
-        }
-        if(row >= 0 && row < grid.Rows.Count) grid.CurrentCell = grid.Rows[row].Cells[0];
-        SaleTotals totals = pending?.Quote.Totals ?? sale.GetTotals(info?.Taxes ?? new(info?.TaxRate ?? 0));
-        decimal tobacco = totals.TaxDetails?.CigTax ?? 0;
-        salesTax.Text = $"Sales Tax  {Sale.Money(totals.Tax - tobacco)}    Tobacco Tax  {Sale.Money(tobacco)}";
-        due.Text = Sale.Money(Math.Abs(totals.Total)); caption.Text = totals.Total < 0 ? "REFUND DUE" : "TOTAL DUE";
-        due.Parent!.BackColor = totals.Total < 0 ? PosView.Refund : PosView.Navy;
-        store.Text = info is null ? "Connect this checkout station to the store host." : $"Store: {info.StoreName} · {info.BusinessDate:yyyy-MM-dd} · {profile?.Name} · Tax {Sale.Rate(info.TaxRate)}";
-        RenderEnabled();
+        register.SyncLan(selected);
     }
-    private void RenderEnabled()
-    {
-        foreach(Button button in actions)
-        {
-            button.Enabled = Ready && !working && (pending is null || button.Text == "Retry Confirmation");
-            if(button.Text == "Retry Confirmation") button.Visible = pending is not null;
-            if(button.Text == "Checkout · F9") button.Visible = pending is null;
-        }
-        scanner.Enabled = Ready && pending is null && (!working || scanning); cases.Enabled = Ready && pending is null && !working;
-    }
-    private int SelectedRow() => grid.CurrentRow?.Index ?? throw new InvalidOperationException("Select a current sale line first.");
+    private void RenderEnabled() => register.SyncLanStatus();
+    private int SelectedRow() => register.SelectedLanRow;
     private void RequireEditable() { if(!Ready || pending is not null) throw new InvalidOperationException("Connect and confirm any pending checkout before changing this sale."); }
     private static bool Ask(string text, string title) => MessageBox.Show(text, title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes;
     private void ShowReceipt()
     {
         if(lastReceipt is null) return;
-        using var receipt = new SaleReceiptForm(StoreReceiptText(lastReceipt, lastLines), hardware, HardwareDirectory); receipt.ShowDialog(this);
+        using var receipt = new SaleReceiptForm(StoreReceiptText(lastReceipt, lastLines), hardware, HardwareDirectory); receipt.ShowDialog(register);
     }
     private static string StoreReceiptText(StoreReceipt receipt, SaleLine[] lines)
     {
@@ -379,9 +342,9 @@ internal sealed class StoreTerminalForm : PosForm
     {
         RequireEditable(); int row = SelectedRow();
         using var window = new NumberEntryForm("Discount", "Discount (%)", sale.Lines[row].DiscountRate, 0, 100, 2, _ => "");
-        if(window.ShowDialog(this) == DialogResult.OK) sale.SetDiscount(row, window.Value); return Task.CompletedTask;
+        if(window.ShowDialog(register) == DialogResult.OK) sale.SetDiscount(row, window.Value); return Task.CompletedTask;
     }
-    private Task CaseAsync() { RequireEditable(); cases.Checked = !cases.Checked; return Task.CompletedTask; }
+    private Task CaseAsync() { RequireEditable(); CaseSale = !CaseSale; return Task.CompletedTask; }
     private Task ShowHardwareAsync() { ShowHardwareSettings(); return Task.CompletedTask; }
     private void ShowHardwareSettings()
     {
@@ -395,7 +358,7 @@ internal sealed class StoreTerminalForm : PosForm
             try { panel.Value.Validate(); TerminalRecovery.Write(profilePath + ".hardware.json", panel.Value); hardware = panel.Value; window.DialogResult = DialogResult.OK; }
             catch(Exception error) when(error is ArgumentException or IOException or UnauthorizedAccessException) { MessageBox.Show(window, error.Message, "Printer Settings"); }
         };
-        window.ShowDialog(this);
+        window.ShowDialog(register);
     }
     private async Task DrawerAsync()
     {
@@ -409,11 +372,25 @@ internal sealed class StoreTerminalForm : PosForm
         using var window = new TransactionsForm(info!.BusinessDate, day => source.FullReportAsync(RecordReport.Sales, day, token: closing.Token),
             async row => SaleReceiptForm.Format(row, await source.FullReportAsync(RecordReport.SaleLines,
                 DateOnly.Parse((string)row["Business date"], CultureInfo.InvariantCulture), (string)row["Sale ID"], closing.Token)), hardware, HardwareDirectory);
-        window.ShowDialog(this); return Task.CompletedTask;
+        window.ShowDialog(register); return Task.CompletedTask;
     }
+    private async Task CatalogAsync()
+    {
+        var catalog = await client!.CatalogAsync(closing.Token);
+        using var window = new ProductListForm(client, catalog, info!.BusinessDate, closing.Token);
+        window.ShowDialog(register);
+    }
+
+    private Task RecordsAsync()
+    {
+        using var window = new RecordsForm(client!, info!.BusinessDate, closing.Token);
+        window.ShowDialog(register);
+        return Task.CompletedTask;
+    }
+
     private Func<Task>? TypedAction(string action) => action switch
     {
-        "Refund" => RefundAsync, "Quantity" => QuantityAsync, "Receipts" => TransactionsAsync, "Open drawer" => DrawerAsync,
+        "Reports" => RecordsAsync, "Catalog" => CatalogAsync, "Refund" => RefundAsync, "Quantity" => QuantityAsync, "Receipts" => TransactionsAsync, "Open drawer" => DrawerAsync,
         "Tax exempt sale" => () => ToggleTaxAsync(false), "Tax exempt line" => () => ToggleTaxAsync(true), "Item lookup" => LookupAsync,
         "Checkout" => CheckoutAsync, "Discount" => DiscountAsync, "Case sale" => CaseAsync, "Delete line" => DeleteAsync,
         "Void sale" => VoidAsync, "Settings" => ShowHardwareAsync, _ => null
@@ -425,25 +402,21 @@ internal sealed class StoreTerminalForm : PosForm
         if(leaving is not null)
         { try { await leaving.LeaveAsync(new(profile!.Id, profile.Name)); } catch(Exception error) when(error is HttpRequestException or OperationCanceledException or IOException) { } finally { leaving.Dispose(); } }
     }
-    protected override bool ProcessCmdKey(ref Message message, Keys keys)
+    internal bool CanExit()
     {
-        Func<Task>? action = keys switch { Keys.F9 => CheckoutAsync, Keys.F3 => LookupAsync, Keys.F5 => DeleteAsync, Keys.F4 => VoidAsync, Keys.F6 or (Keys.Control | Keys.Q) => QuantityAsync, Keys.F7 => DiscountAsync, Keys.F11 or (Keys.Control | Keys.P) => TransactionsAsync, (Keys.Control | Keys.Shift | Keys.X) => () => ToggleTaxAsync(false), (Keys.Control | Keys.Alt | Keys.X) => () => ToggleTaxAsync(true), (Keys.Control | Keys.Shift | Keys.C) => DrawerAsync, (Keys.Control | Keys.Oemcomma) => ShowHardwareAsync, (Keys.Control | Keys.Shift | Keys.R) => RefundAsync, _ => null };
-        if(keys == Keys.F12) { scanner.Focus(); return true; }
-        if(scanner.Focused && keys is Keys.Up or Keys.Down && grid.Rows.Count > 0) { int next = Math.Clamp((grid.CurrentRow?.Index ?? 0) + (keys == Keys.Up ? -1 : 1), 0, grid.Rows.Count - 1); grid.CurrentCell = grid.Rows[next].Cells[0]; return true; }
-        if(keys == Keys.F10 && !working && pending is null) { cases.Checked = !cases.Checked; return true; }
-        if(action is not null) { _ = RunAsync(action); return true; }
-        return base.ProcessCmdKey(ref message, keys);
+        if (working && !backgroundRefresh) { feedback.Text = "Wait for the store request to finish before closing."; return false; }
+        if (pending is not null && !File.Exists(PendingPath))
+        {
+            try { TerminalRecovery.Write(PendingPath, pending); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { feedback.Text = error.Message; return false; }
+        }
+        return sale.Lines.Count == 0 || (ConfirmClose?.Invoke() ?? Ask(pending is null ? "Discard the unpaid sale?" :
+            "Close and keep the unconfirmed payment for recovery?", "Close register"));
     }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if(pending is not null && !File.Exists(PendingPath))
-        {
-            try { TerminalRecovery.Write(PendingPath, pending); }
-            catch(Exception error) when(error is IOException or UnauthorizedAccessException)
-            { e.Cancel = true; feedback.Text = "Recovery could not be saved. Retry confirmation or cancel at the store before closing."; base.OnFormClosing(e); return; }
-        }
-        if(working && !backgroundRefresh) { e.Cancel = true; feedback.Text = "Wait for the store request to finish before closing."; }
-        else if(sale.Lines.Count > 0 && !(ConfirmClose?.Invoke() ?? Ask(pending is null ? "Close and discard this unpaid sale?" : "Close and keep this unconfirmed checkout for recovery? Do not take payment again.", "Close Store Terminal"))) e.Cancel = true;
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
         base.OnFormClosing(e);
     }
     protected override void Dispose(bool disposing)

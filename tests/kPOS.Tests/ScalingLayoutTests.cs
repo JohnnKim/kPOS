@@ -37,6 +37,29 @@ public sealed class ScalingLayoutTests
         (double TicketWidth,double TicketTop,double Font) Measure()
         {
             var viewport=window.Controls.OfType<Panel>().Single();var canvas=viewport.Controls.OfType<Panel>().Single();
+            Assert.AreEqual(canvas.Height * 16.0 / 9, (double)canvas.Width, 1.5);
+            Assert.IsLessThanOrEqualTo(1, Math.Abs(2*canvas.Left + canvas.Width - viewport.ClientSize.Width));
+            var keys=(Panel)typeof(RegisterForm).GetField("registerKeyPanel",BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            var totals=((TableLayoutPanel)keys.Parent!).GetControlFromPosition(0,0)!;
+            var keysFrame=keys.Controls[0];
+            var layout = (TableLayoutPanel)canvas.Controls[0];
+            Rectangle BoundsOf(Control c) => new(c.Parent!.PointToScreen(c.Location), c.Size);
+            var header = BoundsOf(layout.GetControlFromPosition(0,0)!);
+            var toolbar = BoundsOf(layout.GetControlFromPosition(0,1)!);
+            var left = BoundsOf(layout.GetControlFromPosition(0,2)!);
+            var scan = BoundsOf(layout.GetControlFromPosition(0,3)!);
+            var right = BoundsOf(totals);
+            var keysBox = BoundsOf(keysFrame);
+            Assert.AreEqual(header.Left, left.Left);
+            Assert.AreEqual(header.Right, right.Right);
+            Assert.AreEqual(left.Top, right.Top);
+            Assert.AreEqual(left.Left, scan.Left);
+            Assert.AreEqual(left.Right, scan.Right);
+            Assert.AreEqual(right.Right, keysBox.Right);
+            Assert.AreEqual(right.Left, keysBox.Left);
+            int gap = right.Left - left.Right;
+            foreach (int distance in new[] { toolbar.Top-header.Bottom, left.Top-toolbar.Bottom, scan.Top-left.Bottom, keysBox.Top-right.Bottom })
+                Assert.IsTrue(Math.Abs(distance-gap) <= 1, $"Expected gap {gap}px, measured {distance}px.");
             var title=Children(window).OfType<Label>().Single(label=>label.Text=="kPOS");
             return((double)ticket.Width/canvas.Width,(double)(ticket.PointToScreen(Point.Empty).Y-canvas.PointToScreen(Point.Empty).Y)/canvas.Height,(double)title.Font.Size/canvas.Width);
         }

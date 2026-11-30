@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Kpos;
 
-internal sealed record StoreTerminalProfile(Guid Id, string Name)
+internal sealed record StoreTerminalProfile(Guid Id, string Name, bool UseLan = false, string? Address = null)
 {
     internal static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "kPOS", "store-terminal.json");
 }

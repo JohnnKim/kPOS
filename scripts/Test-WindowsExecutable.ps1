@@ -429,9 +429,7 @@ public static class KposExecutableTest
                 }
                 else
                 {
-                    home = FindWindow(desktop, process.ProcessId, storeTerminal ? "kPOS — Store Terminal (LAN)" : "kPOS — Remote Connection");
-                    if (storeTerminal)
-                        Send(WaitForChildWithText(home, "Connection Setup"), 0x00F5, 0);
+                    home = FindWindow(desktop, process.ProcessId, storeTerminal ? "LAN Connect" : "kPOS — Remote Connection");
                     WaitUntil(() => storeTerminal
                         ? HasText(home, "Paste Store Pairing") && HasText(home, "Connect to Host") && HasText(home, "Store checkout key")
                         : HasText(home, "Connect / Refresh") && HasText(home, "Request Order") && HasText(home, "Certificate SHA256"),
@@ -451,7 +449,16 @@ public static class KposExecutableTest
                             throw new InvalidOperationException("The installed application did not close cleanly.");
                     }
                 }
-                else Send(home, 0x0010, 0);
+                else
+                {
+                    Send(home, 0x0010, 0);
+                    if (storeTerminal)
+                    {
+                        var register = FindWindow(desktop, process.ProcessId, "kPOS - Sales Entry (Training)");
+                        WaitUntil(() => HasText(register, "Register Keys"), "use the main register for LAN checkout");
+                        Send(register, 0x0010, 0);
+                    }
+                }
                 uint exit;
                 if (WaitForSingleObject(process.Process, 5000) != 0 ||
                     !GetExitCodeProcess(process.Process, out exit) || exit != 0)

@@ -14,7 +14,7 @@ The original store register continues to run on the host PC. Extra tills do not 
 
 1. Update the store PC and the other PCs to this preview. On the store PC, open **Records > Host Terminal**.
 2. Select the store PC's LAN address, enable **Allow Store Checkout**, then **Start Host**. Keep this window open.
-3. Put `Start-Store-Terminal.cmd` beside the extracted `kPOS.exe` on each additional checkout PC, then open the launcher. You can also run `kPOS.exe --store-terminal` or use **Records > Store Terminal (LAN)**. This mode does not install a separate register database.
+3. Put `Start-Store-Terminal.cmd` beside the extracted `kPOS.exe` on each additional checkout PC, then open the launcher. You can also run `kPOS.exe --store-terminal` or use **Reports > LAN Connect** on the main register. This mode does not install a separate register database.
 4. Give each station a clear name such as **Till 2** or **Till 3**. Use **Copy Store Pairing** on Host Terminal and **Paste Store Pairing** on the till, then **Connect to Host**. Each PC keeps its own terminal ID; pairing keys stay in memory.
 5. Scan a barcode or use **Item Lookup** to check current stock. Quantity, case sales, selected-line refunds, deletion and voiding are available. At checkout, confirm the item count when required by the host and record cash received or payment already approved by your card terminal.
 6. Check **Connected Terminals** on the host. Sales from every till appear in the host's normal sales/stock records and **Sales by Terminal** report. The original register appears as **Host Register**.
@@ -23,7 +23,7 @@ Allow the selected TCP port (default 17443) through the store firewall for the i
 
 ## Checkout confirmation and recovery
 
-The host validates the basket against its current catalog and tax settings before payment. A displayed host quote lasts 15 minutes. If prices/tax changed before quoting, **Refresh Prices** updates the sale for review. A quote from a closed business day cannot be committed.
+The host validates the basket against its current catalog and tax settings before payment. A displayed host quote lasts 15 minutes. If prices/tax changed before quoting, **LAN Connect → Refresh prices** updates the sale for review. A quote from a closed business day cannot be committed.
 
 Before sending a payment record, the till saves an unconfirmed checkout in its local application-data folder. If the response is lost, **Retry Confirmation** sends the same checkout and payment. The host returns the original receipt after a successful retry, including after a host restart. Reopening the same till restores an unconfirmed checkout; reconnect to the original store, using new pairing if the host restarted. Do not take payment again.
 

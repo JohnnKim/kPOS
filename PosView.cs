@@ -117,6 +117,25 @@ internal static class PosView
 
     public static Label BannerAmount(string text, float size) => new AmountLabel(text,size);
 
+    internal static TableLayoutPanel FilterFields(params (string Caption, Control Input)[] fields)
+    {
+        var row = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = fields.Length, RowCount = 2 };
+        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (int column = 0; column < fields.Length; column++)
+        {
+            var (caption, input) = fields[column];
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / fields.Length));
+            var label = Label(caption, 11);
+            label.Margin = new Padding(3, 0, 3, 2);
+            input.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            input.Margin = new Padding(3, 0, 8, 3);
+            row.Controls.Add(label, column, 0);
+            row.Controls.Add(input, column, 1);
+        }
+        return row;
+    }
+
     internal static FlowLayoutPanel FilterRow(params Control[] controls)
     {
         var row = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };

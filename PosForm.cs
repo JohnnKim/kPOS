@@ -44,7 +44,13 @@ internal class PosForm : Form
     {
         if (value && !prepared)
             PrepareLayout();
-        base.SetVisibleCore(value);
+        if (value && this is CloseoutForm && !IsHandleCreated && canvas is not null)
+        {
+            PosView.SuspendLayoutTree(canvas);
+            try { base.SetVisibleCore(true); }
+            finally { PosView.ResumeLayoutTree(canvas); }
+        }
+        else base.SetVisibleCore(value);
     }
 
     private void PrepareLayout()
@@ -97,7 +103,7 @@ internal class PosForm : Form
             minimumCanvas = new Size(Math.Max(minimumCanvas.Width, preferred.Width),
                 Math.Max(minimumCanvas.Height, preferred.Height + 4));
         }
-        if(this is RegisterForm)minimumCanvas=new Size(1440,786);
+        if (this is RegisterForm) minimumCanvas = LogicalToDeviceUnits(new Size(1440, 810));
         if(this is CloseoutForm)minimumCanvas.Height+=32;
         canvas.Size=minimumCanvas;canvas.PerformLayout();
         proportional=new ProportionalLayout(canvas);
@@ -217,29 +223,14 @@ internal class PosForm : Form
             double fit=Math.Min((double)Math.Max(1,viewport.Width)/minimumCanvas.Width,(double)Math.Max(1,viewport.Height)/minimumCanvas.Height);
             double smallest=this is RegisterForm ? 0 : .85;
             viewport.AutoScroll=ScrollWholeWindow&&fit<smallest;
-            // One scale factor preserves the arrangement. Very small register windows retain scrolling.
+            // The register always scales to fit. Dialogs can scroll below their readable minimum.
             double factor=ScrollWholeWindow?Math.Max(smallest,fit):Math.Max(.25,fit);
 
-
-
             proportional.Apply(factor);
-            if (this is RegisterForm)
-            {
-    canvas.Size = new Size(
-    Math.Max((int)Math.Round(minimumCanvas.Width * factor), viewport.ClientSize.Width),
-(int)Math.Round(minimumCanvas.Height * factor));
-        var offset = viewport.AutoScrollPosition;
-                canvas.Location = new Point(0,
-                    canvas.Height <= viewport.ClientSize.Height ? (viewport.ClientSize.Height - canvas.Height) / 2 : offset.Y);
-            }
-            else
-            {
-                canvas.Size = new Size((int)Math.Round(minimumCanvas.Width * factor), (int)Math.Round(minimumCanvas.Height * factor));
-                var offset = viewport.AutoScrollPosition;
-                canvas.Location = new Point(canvas.Width <= viewport.ClientSize.Width ? (viewport.ClientSize.Width - canvas.Width) / 2 : offset.X,
-                    canvas.Height <= viewport.ClientSize.Height ? (viewport.ClientSize.Height - canvas.Height) / 2 : offset.Y);
-            }
-            if (this is RegisterForm register) register.ArrangeDisplayMessage();
+            canvas.Size = new Size((int)Math.Round(minimumCanvas.Width * factor), (int)Math.Round(minimumCanvas.Height * factor));
+            var offset = viewport.AutoScrollPosition;
+            canvas.Location = new Point(canvas.Width <= viewport.ClientSize.Width ? (viewport.ClientSize.Width - canvas.Width) / 2 : offset.X,
+                canvas.Height <= viewport.ClientSize.Height ? (viewport.ClientSize.Height - canvas.Height) / 2 : offset.Y);
         }
         finally
         {

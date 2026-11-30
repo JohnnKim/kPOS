@@ -64,6 +64,8 @@ internal sealed class HomeHostForm : PosForm
 {
     private readonly RegisterData data;
     private HomeTerminalHost? host;
+    internal bool IsHosting => host is not null;
+    internal event Action? HostingChanged;
     private readonly CancellationTokenSource closing = new();
     private readonly ComboBox address = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535, Value = 17443 };
@@ -155,7 +157,7 @@ internal sealed class HomeHostForm : PosForm
                 HomeTerminalHost started = await HomeTerminalHost.StartAsync(data.DatabasePath,
                     IPAddress.Parse(address.Text), (int)port.Value, closing.Token, checkoutEnabled: allowCheckout.Checked);
                 if (IsDisposed) { await started.DisposeAsync(); return; }
-                host = started;
+                host = started; HostingChanged?.Invoke();
                 url.Text = host.Url;
                 fingerprint.Text = host.Fingerprint;
                 key.Text = host.Token;
@@ -170,7 +172,7 @@ internal sealed class HomeHostForm : PosForm
             else
             {
                 HomeTerminalHost stopped = host;
-                host = null;
+                host = null; HostingChanged?.Invoke();
                 await stopped.DisposeAsync();
                 if (IsDisposed) return;
                 url.Clear(); fingerprint.Clear(); key.Clear(); storeKey.Clear(); copyStore.Enabled = false;
@@ -218,7 +220,7 @@ internal sealed class HomeHostForm : PosForm
         {
             if (transition is not null) await transition;
             HomeTerminalHost? stopped = host;
-            host = null;
+            host = null; HostingChanged?.Invoke();
             if (stopped is not null) await stopped.DisposeAsync();
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or InvalidOperationException)
@@ -260,7 +262,7 @@ internal sealed class HomeHostForm : PosForm
             closing.Cancel();
             if (host is HomeTerminalHost remaining)
                 _ = Task.Run(async () => await remaining.DisposeAsync());
-            host = null;
+            host = null; HostingChanged?.Invoke();
             closing.Dispose();
         }
         base.Dispose(disposing);

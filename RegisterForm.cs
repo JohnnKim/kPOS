@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Kpos;
 
-internal sealed class RegisterForm : PosForm
+internal sealed partial class RegisterForm : PosForm
 {
     private readonly RegisterData data;
     private readonly RegisterFolders folders;
@@ -60,31 +60,6 @@ internal sealed class RegisterForm : PosForm
     };
     private readonly Label lastChangeCaption = PosView.Label("Last change", 12, color: PosView.Muted);
     private readonly Label lastChange = CreateAmountLabel();
-    private readonly Label displayMessage=new(){AccessibleName="Register display message",AutoEllipsis=true,AutoSize=false,TextAlign=ContentAlignment.MiddleCenter,ForeColor=PosView.Navy,Font=new Font("Segoe UI Semibold",22,FontStyle.Regular),Visible=false};
-    private Action? arrangeDisplayMessage;
-    private bool arrangingDisplayMessage;
-
-    internal void ArrangeDisplayMessage()
-    {
-        if (arrangingDisplayMessage)
-            return;
-        if (displayMessage.Text.Length == 0)
-        {
-            displayMessage.Visible = false;
-            return;
-        }
-
-        // Reparenting the message can raise Layout again before the move completes.
-        arrangingDisplayMessage = true;
-        try
-        {
-            arrangeDisplayMessage?.Invoke();
-        }
-        finally
-        {
-            arrangingDisplayMessage = false;
-        }
-    }
     private bool nextItemIsCase;
     private bool exporting;
     public string? RequestedDirectory { get; private set; }
@@ -96,13 +71,13 @@ internal sealed class RegisterForm : PosForm
         taxes = data.ReadTaxes();
         keys = data.ReadRegisterKeys();
         scanCode.DetectKeyboardScanner = keys.AutoScan;
-        scanCode.ScanReady += (_, _) => RunRegisterAction(() => SubmitScan());
-        scanCode.BurstReady += (_, _) => RunRegisterAction(() =>
+        scanCode.ScanReady += (_, _) => SubmitFromScanner();
+        scanCode.BurstReady += (_, _) =>
         {
             string code = scanCode.Text;
-            if ((code.Length >= 8 && code.All(char.IsAsciiDigit)) || data.FindScanProduct(code) is not null)
-                SubmitScan();
-        });
+            if ((code.Length >= 8 && code.All(char.IsAsciiDigit)) || (lan?.Active != true && data.FindScanProduct(code) is not null))
+                SubmitFromScanner();
+        };
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -119,12 +94,12 @@ internal sealed class RegisterForm : PosForm
         SaleItemMenu.Attach(ticket,()=>Enabled,
             ("Edit Quantity",()=>RunRegisterAction(EditQuantity)),("Edit Item",()=>RunRegisterAction(EditLine)),
             ("Discount",()=>RunRegisterAction(DiscountLine)),("Refund Item",()=>RunRegisterAction(RefundLine)),
-            ("Toggle Item Sales Tax",()=>RunRegisterAction(()=>ToggleTax(true))),
+            ("Toggle Item Sales Tax",()=>RunRegisterAction(ToggleLineTax)),
             ("Delete Item",()=>RunRegisterAction(DeleteLine)));
 
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(8, 6, 8, 8),
+            Dock = DockStyle.Fill, Padding = new Padding(8),
             ColumnCount = 2, RowCount = 4
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
@@ -134,13 +109,15 @@ internal sealed class RegisterForm : PosForm
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var header = CreateHeader();
+        header.Margin = new Padding(0, 0, 0, 8);
         layout.Controls.Add(header, 0, 0);
         layout.SetColumnSpan(header, 2);
         var actions = CreateActions();
+        actions.Margin = new Padding(0, 0, 0, 8);
         layout.Controls.Add(actions, 0, 1);
         layout.SetColumnSpan(actions, 2);
         var ticketFrame = PosView.Frame(ticket, new Padding(0));
-        ticketFrame.Margin = new Padding(3, 3, 7, 3);
+        ticketFrame.Margin = new Padding(0, 0, 8, 8);
         layout.Controls.Add(ticketFrame, 0, 2);
         layout.Controls.Add(CreateScanArea(), 0, 3);
 
@@ -149,8 +126,8 @@ internal sealed class RegisterForm : PosForm
         side.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         side.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var totalsFrame=CreateTotals();
-        totalsFrame.Margin = new Padding(3, 2, 3, 4);
-        registerKeyPanel.Margin = new Padding(0, 3, 0, 0);
+        totalsFrame.Margin = new Padding(0, 0, 0, 8);
+        registerKeyPanel.Margin = Padding.Empty;
         side.Controls.Add(totalsFrame, 0, 0);
         side.Controls.Add(registerKeyPanel, 0, 1);
         ApplyDisplaySettings();
@@ -158,28 +135,7 @@ internal sealed class RegisterForm : PosForm
         side.Dock = DockStyle.Top;
         var sidebar = new Panel { Dock = DockStyle.Fill };
         sidebar.Controls.Add(side);
-        sidebar.Margin = new Padding(0, 0, 3, 3);
-        sidebar.Controls.Add(displayMessage);
-        arrangeDisplayMessage=()=>
-        {
-            int top=side.Bottom+8;int height=Math.Max(0,sidebar.ClientSize.Height-top);
-            // On taller displays use the spare space below the proportional canvas.
-            // The register itself keeps the same arrangement.
-            Control? canvas=layout.Parent;Control? viewport=canvas?.Parent;
-            if(height<36&&canvas is not null&&viewport is not null&&viewport.ClientSize.Height-canvas.Bottom>=30)
-            {
-                if(displayMessage.Parent!=viewport)viewport.Controls.Add(displayMessage);
-                Point position=viewport.PointToClient(sidebar.PointToScreen(new Point(16,0)));
-                displayMessage.SetBounds(position.X,canvas.Bottom+2,Math.Max(0,sidebar.ClientSize.Width-32),Math.Max(0,viewport.ClientSize.Height-canvas.Bottom-4));
-            }
-            else
-            {
-                if(displayMessage.Parent!=sidebar)sidebar.Controls.Add(displayMessage);
-                displayMessage.SetBounds(16,top,Math.Max(0,sidebar.ClientSize.Width-32),height);
-            }
-            if(sidebar.IsHandleCreated)displayMessage.Visible=displayMessage.Height>20&&displayMessage.Text.Length>0;
-        };
-        sidebar.Layout+=(_,_)=>ArrangeDisplayMessage();
+        sidebar.Margin = Padding.Empty;
         layout.Controls.Add(sidebar, 1, 2);
         layout.SetRowSpan(sidebar, 2);
 
@@ -196,7 +152,7 @@ internal sealed class RegisterForm : PosForm
         ticket.MouseUp += (_, e) => { if(e.Button==MouseButtons.Left)FocusScanner(); };
         RefreshTicket();
         ShowLastChange(data.LastChange());
-        _=new LocalDataWatch(this,data,()=>{if(Enabled){taxes=data.ReadTaxes();RefreshTicket(ticket.CurrentRow?.Index??0);}});
+        _=new LocalDataWatch(this,data,()=>{if(Enabled && lan?.Active != true){taxes=data.ReadTaxes();RefreshTicket(ticket.CurrentRow?.Index??0);}});
         ResumeLayout();
     }
 
@@ -212,7 +168,8 @@ internal sealed class RegisterForm : PosForm
         {
             if (keys == Keys.Enter || (keys == Keys.Tab && scanCode.TextLength > 0))
             {
-                RunRegisterAction(() => SubmitScan(allowRegisterCommand: keys == Keys.Enter));
+                if (keys == Keys.Enter) RunRegisterAction(EnterScan);
+                else SubmitFromScanner();
                 return true;
             }
 
@@ -237,7 +194,8 @@ internal sealed class RegisterForm : PosForm
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (exporting)
+        if (lan is { Active: true } && !lan.CanExit()) e.Cancel = true;
+        else if (exporting)
         {
             status.Text = "Wait for the export to finish before closing kPOS.";
             e.Cancel = true;
@@ -262,8 +220,8 @@ internal sealed class RegisterForm : PosForm
         AddCommand(saleMenu, "Drawer &Expense…", Keys.Control | Keys.Shift | Keys.E, RecordExpense);
         saleMenu.DropDownItems.Add(new ToolStripSeparator());
         AddCommand(saleMenu, "E&xit", Keys.F2, Close);
-        AddCommand(saleMenu, "Tax exempt &sale", Keys.Control | Keys.Shift | Keys.X, () => ToggleTax(false));
-        AddCommand(saleMenu, "Tax exempt selected &line", Keys.Control | Keys.Alt | Keys.X, () => ToggleTax(true));
+        AddCommand(saleMenu, "Tax exempt &sale", Keys.Control | Keys.Shift | Keys.X, ToggleSaleTax);
+        AddCommand(saleMenu, "Tax exempt selected &line", Keys.Control | Keys.Alt | Keys.X, ToggleLineTax);
         AddCommand(saleMenu, "Open cash &drawer", Keys.Control | Keys.Shift | Keys.C, OpenDrawer);
         AddCommand(saleMenu, "Edit &quantity", Keys.Control | Keys.Q, EditQuantity);
         AddCommand(saleMenu, "&Lottery", Keys.Control | Keys.Alt | Keys.L, AddLottery);
@@ -286,7 +244,7 @@ internal sealed class RegisterForm : PosForm
         AddCommand(reports, "Export &Backup…", Keys.Control | Keys.B, ExportBackup);
         AddCommand(reports, "&Host Terminal…", Keys.Control | Keys.Shift | Keys.H, ViewHomeHost);
         AddCommand(reports, "&Remote Connection…", Keys.Control | Keys.Shift | Keys.J, () => new HomeTerminalForm().Show(this));
-        AddCommand(reports, "Store &Terminal (LAN)…", Keys.Control | Keys.Shift | Keys.T, () => new StoreTerminalForm().Show(this));
+        AddCommand(reports, "&LAN Connect…", Keys.Control | Keys.Shift | Keys.T, OpenLan);
 #if KPOS_UPDATE_FIXTURE
         shortcuts.Add(Keys.F12, CheckForUpdates);
 #endif
@@ -319,7 +277,17 @@ internal sealed class RegisterForm : PosForm
     {
         HomeHostForm? existing = OwnedForms.OfType<HomeHostForm>().FirstOrDefault();
         if (existing is not null) existing.Activate();
-        else new HomeHostForm(data).Show(this);
+        else
+        {
+            var host = new HomeHostForm(data);
+            host.HostingChanged += () =>
+            {
+                if (lan?.Active == true) return;
+                lanLight.Text = host.IsHosting ? "● LAN host" : "● LAN off";
+                lanLight.ForeColor = host.IsHosting ? Color.LightGreen : Color.LightGray;
+            };
+            host.Show(this);
+        }
     }
 
     private ToolStripMenuItem AddCommand(ToolStripMenuItem menu, string name, Keys key, Action command)
@@ -351,7 +319,13 @@ internal sealed class RegisterForm : PosForm
         var version = PosView.Label($"v{ReleaseVersion.RunningVersion}", 9, color: Color.LightGray);
         version.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
         version.Margin = new Padding(10, 0, 0, 10);
+        identity.ColumnCount = 3;
+        identity.ColumnStyles[1] = new ColumnStyle(SizeType.AutoSize);
+        identity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        lanLight.Anchor = AnchorStyles.Left;
+        lanLight.Click += (_, _) => OpenLan();
         identity.Controls.Add(title, 0, 0); identity.Controls.Add(version, 1, 0);
+        identity.Controls.Add(lanLight, 2, 0);
         header.Controls.Add(identity, 0, 0);
         var dateAndTime = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.None, Anchor = AnchorStyles.Right, Margin = Padding.Empty, ColumnCount = 1, RowCount = 2 };
         dateAndTime.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -366,7 +340,8 @@ internal sealed class RegisterForm : PosForm
 
     private Control CreateActions()
     {
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 8, RowCount = 1 };
+        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Add("&Checkout", FinishSale, RegisterIcon.Checkout, primary: true);
         Add("Item L&ookup", LookupItem, RegisterIcon.Lookup);
         Add("Catalo&g", ViewProducts, RegisterIcon.Catalog);
@@ -380,7 +355,11 @@ internal sealed class RegisterForm : PosForm
         void Add(string text, Action command, RegisterIcon icon, bool primary = false)
         {
             var button = PosView.Button(text, primary, 11);
-            button.Margin = new Padding(2, 3, 2, 3);
+            registerButtons.Add(command, button);
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5f));
+            button.Dock = DockStyle.Fill;
+            button.MinimumSize = Size.Empty;
+            button.Margin = new Padding(0, 0, actions.Controls.Count == 7 ? 0 : 8, 0);
             button.Padding = new Padding(6, 3, 6, 3);
             RegisterActionIcons.Set(button, icon);
             button.Click += (_, _) => RunRegisterAction(command);
@@ -405,7 +384,7 @@ internal sealed class RegisterForm : PosForm
         area.Controls.Add(scanCode, 0, 1);
         area.Controls.Add(status, 0, 2);
         var frame = PosView.Frame(area, new Padding(10, 6, 10, 4), fitContent: true, stretchWidth: true);
-        frame.Margin = new Padding(3, 7, 7, 3);
+        frame.Margin = new Padding(0, 0, 8, 0);
         return frame;
     }
 
@@ -516,7 +495,7 @@ internal sealed class RegisterForm : PosForm
         {
             "Quantity" => EditQuantity, "Lottery" => AddLottery, "Misc" => AddMisc, "Refund" => RefundLine,
             "Drawer expense" => RecordExpense, "Receipts" => ViewTransactions, "Open drawer" => OpenDrawer,
-            "Tax exempt sale" => () => ToggleTax(false), "Tax exempt line" => () => ToggleTax(true),
+            "Tax exempt sale" => ToggleSaleTax, "Tax exempt line" => ToggleLineTax,
             "Item lookup" => LookupItem, "Catalog" => ViewProducts, "Checkout" => FinishSale, "Discount" => DiscountLine,
             "Case sale" => ArmCaseSale, "Delete line" => DeleteLine, "Void sale" => VoidSale, "Settings" => ViewSettings,
             "Reports" => ViewRecords, "Orders" => ViewOrders, "End of day" => ViewCloseout, "Backup" => ExportBackup, _ => null
@@ -600,6 +579,7 @@ internal sealed class RegisterForm : PosForm
     {
         try
         {
+            if (lan is { Active: true } && RouteLanAction(action)) return;
             action();
         }
         catch (SqliteException error)
@@ -621,6 +601,12 @@ internal sealed class RegisterForm : PosForm
         if (code.Length == 0)
             return;
 
+        if (lan is { Active: true })
+        {
+            if (allowRegisterCommand && lan.Shortcuts.ActionFor(code) is string command) lan.Command(command);
+            else lan.Scan(code);
+            return;
+        }
         if(allowRegisterCommand && keys.ActionFor(code) is string action && DispatchCommand(action)) return;
 
         Product? product = data.FindScanProduct(code);
@@ -1071,7 +1057,10 @@ finally { UseWaitCursor = false; }
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            lan?.Dispose();
             legalAgeTimer.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -1081,15 +1070,16 @@ finally { UseWaitCursor = false; }
 
     private void RefreshTicket(int selected = 0)
     {
+        Sale current = lan is { Active: true } ? lan.Ticket : sale;
         ticket.Rows.Clear();
-        foreach (SaleLine line in sale.Lines)
+        foreach (SaleLine line in current.Lines)
         {
             string description = line.Product.Description;
             if (line.IsCase)
                 description += $"  ·  Case of {line.Product.UnitsPerCase}";
 
             if(line.Quantity < 0) description += "  ·  RETURN";
-            bool taxVoid = sale.TaxExempt || line.TaxExempt;
+            bool taxVoid = current.TaxExempt || line.TaxExempt;
             if(taxVoid) description += "  ·  TAX VOID";
             int index = ticket.Rows.Add(ticket.Rows.Count + 1, description, line.Product.Size, line.Quantity, Sale.Money(line.Price),
                 line.DiscountRate == 0 ? "" : line.DiscountRate.ToString("0.##", CultureInfo.InvariantCulture),
@@ -1107,16 +1097,13 @@ finally { UseWaitCursor = false; }
         if (ticket.RowCount > 0)
             ticket.CurrentCell = ticket.Rows[Math.Min(selected, ticket.RowCount - 1)].Cells[0];
 
-        SaleTotals totals = sale.GetTotals(taxes);
+        SaleTotals totals = current.GetTotals(lan is { Active: true } ? lan.Taxes : taxes);
         subtotal.Text = Sale.Money(totals.Merchandise);
         lottery.Text = Sale.Money(totals.Lottery);
         discounts.Text = Sale.Money(totals.Discount);
         decimal tobacco = totals.TaxDetails?.CigTax ?? 0;
         tax.Text = Sale.Money(totals.Tax - tobacco);
         tobaccoTax.Text = Sale.Money(tobacco);
-        displayMessage.Text=data.DisplayMessage;
-        displayMessage.Parent?.PerformLayout();
-        ArrangeDisplayMessage();
         totalCaption.Text = totals.Total < 0 ? "REFUND DUE" : "TOTAL DUE";
         totalBanner.BackColor = totals.Total < 0 ? PosView.Refund : PosView.Navy;
         totalDue.Text = Sale.Money(Math.Abs(totals.Total));

@@ -63,13 +63,21 @@ internal sealed partial class RegisterData
     public DateOnly FirstOpenDayWithActivity(DateOnly fallback)
     {
         using var query = Command("""
-            SELECT min(business_date) FROM (
-                SELECT min(business_date) AS business_date FROM sales
-                WHERE NOT EXISTS (SELECT 1 FROM day_closeouts WHERE day_closeouts.business_date = sales.business_date)
+            WITH RECURSIVE
+            sale_days(day) AS (
+                SELECT min(business_date) FROM sales
                 UNION ALL
+                SELECT (SELECT min(business_date) FROM sales WHERE business_date > day)
+                FROM sale_days WHERE EXISTS (SELECT 1 FROM day_closeouts WHERE business_date = day)
+            ),
+            expense_days(day) AS (
                 SELECT min(business_date) FROM drawer_expenses
-                WHERE NOT EXISTS (SELECT 1 FROM day_closeouts WHERE day_closeouts.business_date = drawer_expenses.business_date)
+                UNION ALL
+                SELECT (SELECT min(business_date) FROM drawer_expenses WHERE business_date > day)
+                FROM expense_days WHERE EXISTS (SELECT 1 FROM day_closeouts WHERE business_date = day)
             )
+            SELECT min(day) FROM (SELECT day FROM sale_days UNION ALL SELECT day FROM expense_days)
+            WHERE NOT EXISTS (SELECT 1 FROM day_closeouts WHERE business_date = day)
             """);
         return query.ExecuteScalar() is string date ? ParseDay(date) : OpenBusinessDate(fallback);
     }

@@ -20,13 +20,15 @@ public sealed class PurchasingWindowTests
         var grid = Controls(window).OfType<DataGridView>().Single();
         Assert.AreEqual(1, grid.Rows.Count);
         Assert.AreEqual(first.Code, grid.Rows[0].Cells["Item Code"].Value);
-        typeof(DataGridView).GetMethod("OnCellContentClick", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(grid, [new DataGridViewCellEventArgs(grid.Columns["Increase"]!.Index, 0)]);
-        Assert.AreEqual(1L, grid.Rows[0].Cells["Order Units"].Value);
+        var press = typeof(DataGridView).GetMethod("OnCellMouseDown", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(DataGridViewCellMouseEventArgs)])!;
+        for (int click = 0; click < 10; click++)
+            press.Invoke(grid, [new DataGridViewCellMouseEventArgs(grid.Columns["Increase"]!.Index, 0, 4, 4,
+                new MouseEventArgs(MouseButtons.Left, click % 2 + 1, 4, 4, 0))]);
+        Assert.AreEqual(10L, grid.Rows[0].Cells["Order Units"].Value);
         grid.Focus();
         var key = typeof(OrderForm).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.AreEqual(true, key.Invoke(window, [new Message(), Keys.Right]));
-        Assert.AreEqual(2L, grid.Rows[0].Cells["Order Units"].Value);
+        Assert.AreEqual(11L, grid.Rows[0].Cells["Order Units"].Value);
         var distributors = Controls(window).OfType<ComboBox>().Single(box => box.AccessibleName == "Distributor");
         distributors.SelectedIndex = 1;
         Assert.AreEqual(1, grid.Rows.Count);
@@ -34,7 +36,7 @@ public sealed class PurchasingWindowTests
         Assert.AreEqual(0L, grid.Rows[0].Cells["Order Units"].Value);
         data.ResetOrderQuantities(beta);
         var day = data.CurrentBusinessDate();
-        Assert.AreEqual(2L, data.ReadOrderItems(day, day, day).Single(item => item.Product.Barcode == first.Barcode).Draft);
+        Assert.AreEqual(11L, data.ReadOrderItems(day, day, day).Single(item => item.Product.Barcode == first.Barcode).Draft);
     }
 
     [TestMethod]

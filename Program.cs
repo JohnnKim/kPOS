@@ -28,7 +28,11 @@ internal static class Program
 
         if (args.Length == 1 && args[0] == "--store-terminal")
         {
-            Application.Run(new StoreTerminalForm(Environment.GetEnvironmentVariable("KPOS_TERMINAL_PROFILE")));
+            using var presentation = new RegisterData(":memory:");
+            using var register = new RegisterForm(presentation, new RegisterFolders(Path.GetTempPath()));
+            var pairing = register.ConfigureLan(Environment.GetEnvironmentVariable("KPOS_TERMINAL_PROFILE"), station: true);
+            register.Shown += (_, _) => register.BeginInvoke(() => pairing.ShowDialog(register));
+            Application.Run(register);
             return;
         }
 
@@ -149,6 +153,7 @@ internal static class Program
                 using (data)
                 using (var register = new RegisterForm(data, folders))
                 {
+                    register.RestoreLan();
                     Application.Run(register);
                     destination = register.RequestedDirectory;
                 }

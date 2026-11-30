@@ -81,6 +81,7 @@ internal sealed class ItemSelectionForm : PosForm
         var grid = new DataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowHeadersVisible = false,
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
         PosView.Grid(grid);
+        grid.AllowUserToResizeRows = grid.AllowUserToResizeColumns = false;
         grid.RowTemplate.Height = 36; grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Select", Width = 108, MinimumWidth = 98, AutoSizeMode = DataGridViewAutoSizeColumnMode.None });
         foreach (var (caption, weight) in new[] { ("Barcode", 55), ("Item name", 120), ("Size", 40), ("Price", 35) })
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = caption, ReadOnly = true, FillWeight = weight });
@@ -164,6 +165,7 @@ internal sealed class ItemSelectionForm : PosForm
         {
             using var window = new PosForm { Text = "Current and scheduled promotions", ClientSize = new Size(900, 510) };
             var list = HomeTerminalView.Grid();
+            list.AllowUserToResizeRows = list.AllowUserToResizeColumns = false;
             var revoke = PosView.Button("Cancel selected promotion");
             void RefreshOffers()
             {

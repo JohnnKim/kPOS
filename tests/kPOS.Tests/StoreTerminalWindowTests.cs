@@ -31,7 +31,9 @@ public sealed class StoreTerminalWindowTests
                 _ = Task.Run(() => client.CommitAsync(commit)).GetAwaiter().GetResult();
                 TerminalRecovery.Write(profilePath + ".pending.json", new PendingStoreCheckout(info.StoreId, host.Url, quote, commit));
             }
-            using var window = new StoreTerminalForm(profilePath) { Opacity = 0, ShowInTaskbar = false, ConfirmClose = () => true };
+            using var window = new RegisterForm(fixture.Data, new RegisterFolders(root)) { Opacity = 0, ShowInTaskbar = false };
+            var pairing = window.ConfigureLan(profilePath, station: true);
+            pairing.ConfirmClose = () => true;
             Exception? failure = null; bool clickedPayment = false; bool retriedStorage = false;
             using var paymentTimer = new System.Windows.Forms.Timer { Interval = 20 };
             paymentTimer.Tick += (_, _) =>
@@ -65,24 +67,26 @@ public sealed class StoreTerminalWindowTests
             {
                 try
                 {
-                    Assert.AreEqual("kPOS — Store Terminal (LAN)", window.Text);
+                    pairing.Show(window);
+                    Assert.AreEqual("LAN Connect", pairing.Text);
                     foreach(var pair in new[] { ("Store address", host.Url), ("Certificate SHA256", host.Fingerprint), ("Store checkout key", host.StoreToken) })
-                        Descendants(window).OfType<TextBox>().Single(box => box.AccessibleName == pair.Item1).Text = pair.Item2;
-                    Click("Connect to Host");
-                    await Until(() => Descendants(window).OfType<Label>().Any(label => label.Text == "● Connected"));
+                        Descendants(pairing).OfType<TextBox>().Single(box => box.AccessibleName == pair.Item1).Text = pair.Item2;
+                    Descendants(pairing).OfType<Button>().Single(button => button.Text == "Connect to Host").PerformClick();
+                    await Until(() => Descendants(window).OfType<Label>().Any(label => label.Text == "● LAN Connected"));
                     var grid = Descendants(window).OfType<DataGridView>().Single();
                     if(!recover)
                     {
-                        var scan = Descendants(window).OfType<TextBox>().Single(box => box.AccessibleName == "Scan item");
+                        var scan = Descendants(window).OfType<TextBox>().Single(box => box.AccessibleName != null && box.AccessibleName.StartsWith("Scan item"));
+                        window.Activate(); scan.Focus();
                         scan.Text = "101";
-                        typeof(Control).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scan, [new KeyEventArgs(Keys.Enter)]);
-                        await Until(() => grid.Rows.Count == 1 && Descendants(window).OfType<Button>().Single(button => button.Text == "Checkout · F9").Enabled);
+                        typeof(RegisterForm).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [new Message(), Keys.Enter]);
+                        await Until(() => grid.Rows.Count == 1 && Descendants(window).OfType<Button>().Single(button => button.Text == "&Checkout").Enabled);
                     }
                     Assert.AreEqual(1, grid.Rows.Count); Assert.AreEqual(1, grid.Rows[0].Cells["Line"].Value);
-                    Click(recover ? "Retry Confirmation" : "Checkout · F9");
+                    Click("&Checkout");
                     await Until(() => grid.Rows.Count == 0 && !File.Exists(profilePath + ".pending.json"));
                     Assert.AreEqual(1L, fixture.Data.GetDaySales(fixture.Data.CurrentBusinessDate()).Count);
-                    await window.HardwareCompletion;
+                    await pairing.HardwareCompletion;
                     Assert.IsTrue(clickedPayment);
                     if(storageBlocked) Assert.IsTrue(retriedStorage);
                     Assert.IsNull(failure, failure?.ToString());
@@ -92,8 +96,8 @@ public sealed class StoreTerminalWindowTests
                         window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size)); bitmap.Save(Path.Combine(screenshots, "Store Terminal.png"));
                     }
                 }
-                catch(Exception error) { failure = error; }
-                finally { await window.HardwareCompletion; window.Close(); }
+                catch(Exception error) { failure = new Exception(pairing.Status, error); }
+                finally { await pairing.HardwareCompletion; window.Close(); }
             }
             Application.Run(window);
             Assert.IsNull(failure, failure?.ToString());
@@ -115,7 +119,9 @@ public sealed class StoreTerminalWindowTests
             Product product = Product.TrainingCatalog[0]; var sale = new Sale(); sale.Add(product, false);
             var quote = new StoreQuote(Guid.NewGuid(), Guid.NewGuid(), "Till 1", Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), sale.Lines.ToArray(), sale.GetTotals(2.9m), DateTimeOffset.UtcNow.AddMinutes(15), true, 8);
             var receipt = new StoreReceipt(quote.SaleId, quote.Id, quote.TerminalName, quote.Day, DateTimeOffset.Now, quote.Totals, new(PaymentMethod.Card, quote.Totals.Total));
-            Func<PosForm>[] windows = [() => new StoreTerminalForm(Path.Combine(root, "station.json")), () => new StorePaymentForm(quote, null, _ => Task.FromResult(receipt), () => Task.FromResult<StoreReceipt?>(null))];
+            using var data = new RegisterData(":memory:");
+            using var register = new RegisterForm(data, new RegisterFolders(root));
+            Func<PosForm>[] windows = [() => new StoreTerminalForm(register, Path.Combine(root, "station.json")), () => new StorePaymentForm(quote, null, _ => Task.FromResult(receipt), () => Task.FromResult<StoreReceipt?>(null))];
             foreach(var create in windows)
             {
                 using var window = create(); window.Opacity = 0; window.ShowInTaskbar = false;

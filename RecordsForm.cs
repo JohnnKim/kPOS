@@ -47,14 +47,17 @@ internal sealed class RecordsForm : PosForm
         Font = PosView.Text(11);
         BackColor = PosView.Canvas;
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 3, ColumnCount = 1 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 4, ColumnCount = 1 };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         through.Value = day.ToDateTime(TimeOnly.MinValue);
         from.Value = product is null ? through.Value : through.Value.AddDays(-30);
-        var filters = PosView.FilterRow(PosView.DateRange(from, through));
+        from.AccessibleName = "From";
+        through.AccessibleName = "To";
+        var fields = new List<(string Caption, Control Input)>();
         if (product is null)
         {
             var period = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 185, Anchor = AnchorStyles.Left, AccessibleName = "Report period" };
@@ -68,11 +71,13 @@ internal sealed class RecordsForm : PosForm
                 from.Value = period.SelectedIndex == 0 ? current : new DateTime(current.Year, current.Month, 1);
                 through.Value = current;
             };
-            filters.Controls.Add(period);
-            filters.Controls.SetChildIndex(period, 0);
+            fields.Add(("Period", period));
             period.SelectedIndex = 0;
         }
-        layout.Controls.Add(filters, 0, 0);
+        fields.Add(("From", from));
+        fields.Add(("To", through));
+        layout.Controls.Add(PosView.FilterFields(fields.ToArray()), 0, 0);
+        from.Anchor = through.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
         if (product is null)
         {
@@ -87,12 +92,21 @@ internal sealed class RecordsForm : PosForm
         AddTab("Item Sales History", RecordReport.SaleLines);
         AddTab("Price History", RecordReport.PriceHistory);
 
-        layout.Controls.Add(PosView.Navigation(tabs), 0, 1);
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        layout.Controls.Add(PosView.Navigation(tabs), 0, 2);
+        var actions = PosView.FilterRow(previous, next, status);
         var close = PosView.Button("Close", size: 10);
         close.DialogResult = DialogResult.Cancel;
         CancelButton = close;
-        actions.Controls.AddRange([previous, next, details, archive, close, status]);
+        var commands = PosView.FilterRow(details, archive, close);
+        commands.WrapContents = false;
+        commands.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        commands.Dock = DockStyle.None;
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.Controls.Add(actions, 0, 0);
+        commands.Margin = new Padding(0, 3, 12, 3);
+        footer.Controls.Add(commands, 1, 0);
         if (product is null)
         {
             var reportKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 275, Anchor = AnchorStyles.Left };
@@ -113,11 +127,11 @@ internal sealed class RecordsForm : PosForm
                 catch (Exception ex) when (ex is SqliteException or IOException or HttpRequestException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
                 { MessageBox.Show(this, ex.Message, "Detailed report"); }
             };
-            filters.Controls.AddRange([reportKind, print]);
+            layout.Controls.Add(PosView.FilterRow(PosView.Label("Report", 11), reportKind, print), 0, 1);
         }
         details.Click += async (_, _) => await OpenSelectedSale();
         archive.Visible = product is null && data is not null;
-        layout.Controls.Add(actions, 0, 2);
+        layout.Controls.Add(footer, 0, 3);
         Controls.Add(layout);
 
         Shown += async (_, _) => await RefreshReport(reset: true);
@@ -343,7 +357,7 @@ internal sealed class RecordsForm : PosForm
         grid.ColumnHeadersDefaultCellStyle.Font = PosView.Text(10, FontStyle.Bold);
         grid.ColumnHeadersHeight = 47;
         grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
-        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells;
         grid.ShowCellToolTips = true;
@@ -423,6 +437,14 @@ internal sealed class RecordsForm : PosForm
                 "Units per case" => "Case Qty",
                 _ => field
             };
+            // Allow two header lines at the shared height, widening the column for long words.
+            string[] words = column.HeaderText.Split(' ');
+            var font = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
+            int WidthOf(string text) => TextRenderer.MeasureText(text, font).Width;
+            int required = WidthOf(column.HeaderText);
+            for (int split = 1; split < words.Length; split++)
+                required = Math.Min(required, Math.Max(WidthOf(string.Join(" ", words[..split])), WidthOf(string.Join(" ", words[split..]))));
+            column.MinimumWidth = Math.Max(column.MinimumWidth, required + grid.ColumnHeadersDefaultCellStyle.Padding.Horizontal + 4);
             if (field is "Subtotal" or "Discounts" or "Tax" or "Total" or "Received" or "Change" or "Unit price" or
                 "Case price" or "Discount" or "Net sales" or "Lottery" or "Cash over/short" or "Card over/short" or
                 "Cash deposit" or "Amount" or "Drawer expenses" or "Revised total")
