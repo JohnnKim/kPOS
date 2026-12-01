@@ -31,6 +31,7 @@ internal sealed class BackupOptionsForm : PosForm
     public BackupOptionsForm()
     {
         Text = "Export Backup";
+        AutoScroll = true;
         ClientSize = new Size(810, 710);
         MinimumSize = new Size(695, 530);
         StartPosition = FormStartPosition.CenterParent;
@@ -93,7 +94,8 @@ internal sealed class BackupOptionsForm : PosForm
         csv.Controls.Add(reportGrid);
         layout.Controls.Add(csv, 0, 2);
 
-        var zip = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        var zip = PosView.FilterRow();
+        zip.WrapContents = false;
         compression.Items.AddRange(["Fastest", "Balanced", "Smallest file", "No compression"]);
         compression.SelectedIndex = 1;
         zip.Controls.AddRange([LabelFor("ZIP co&mpression"), compression]);

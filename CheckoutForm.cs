@@ -260,7 +260,7 @@ internal sealed class CheckoutForm : PosForm
         summary.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         AddAmountRow(summary, 1, "Subtotal", totals.Subtotal - totals.Discount, 20);
         AddAmountRow(summary, 2, "Sales tax", totals.Tax, 20);
-        AddAmountRow(summary, 3, "Total", totals.Total, 20);
+        AddAmountRow(summary, 3, "Total", totals.Total, 20, emphasize: true);
         bool isRefund = totals.Total < 0;
         string paymentLabel = isRefund
             ? payment.Method == PaymentMethod.Cash ? "Cash refund" : "Card refund"
@@ -277,8 +277,10 @@ internal sealed class CheckoutForm : PosForm
         summary.Controls.Add(result,0,0);summary.SetColumnSpan(result,2);
         var countdown = PosView.Label("", 13, FontStyle.Bold, PosView.Muted);
         countdown.Anchor = AnchorStyles.Left;
+        countdown.Margin = new Padding(3, 16, 3, 3);
         var next = PosView.Button("&Next Sale", primary: true,size:16);
         next.Anchor = AnchorStyles.Right;
+        next.Margin = new Padding(3, 16, 3, 3);
         next.Click += (_, _) => Finish();
         summary.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         summary.Controls.Add(countdown, 0, 5);
@@ -408,13 +410,15 @@ internal sealed class CheckoutForm : PosForm
         panel.SetColumnSpan(control, 2);
     }
 
-    private static void AddAmountRow(TableLayoutPanel panel, int row, string label, decimal amount, int size = 14)
+    private static void AddAmountRow(TableLayoutPanel panel, int row, string label, decimal amount, int size = 14, bool emphasize = false)
     {
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var caption = PosView.Label(label, size);
+        var caption = PosView.Label(label, size, emphasize ? FontStyle.Bold : FontStyle.Regular);
+        caption.Margin = new Padding(3, emphasize ? 9 : 3, 3, 3);
         caption.Anchor = AnchorStyles.Left;
         panel.Controls.Add(caption, 0, row);
         var value = PosView.Label(Sale.Money(amount), size, FontStyle.Bold);
+        value.Margin = caption.Margin;
         value.Anchor = AnchorStyles.Right;
         panel.Controls.Add(value, 1, row);
     }

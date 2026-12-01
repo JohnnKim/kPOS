@@ -15,7 +15,7 @@ internal sealed class OrderForm : PosForm
     private readonly RadioButton month = new() { Text = "30 days", AutoSize = true };
     private readonly DateTimePicker through = new() { Width = 170, Format = DateTimePickerFormat.Short, AccessibleName = "Sales through" };
     private readonly NumericUpDown coverage = new() { Minimum = 1, Maximum = 365, Value = 7, Width = 85, AccessibleName = "Days to cover" };
-    private readonly TextBox search = new() { Width = 230, AccessibleName = "Find item", PlaceholderText = "Name, code, or barcode" };
+    private readonly TextBox search = new() { Width = 230, AccessibleName = "Find item", PlaceholderText = "Name / code / barcode" };
     private readonly ComboBox sort = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 205, AccessibleName = "Sort items" };
     private readonly ComboBox distributor = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 270, DisplayMember = "Name", AccessibleName = "Distributor" };
     private readonly Label status = PosView.Label("", 11, color: PosView.Muted);
@@ -219,12 +219,18 @@ internal sealed class OrderForm : PosForm
         {
             if ((uint)e.RowIndex >= (uint)visible.Length) return;
             OrderItem item = visible[e.RowIndex];
-            if (grid.Columns[e.ColumnIndex].Name == UnitsColumn && Units(item) > 0)
+            string field = grid.Columns[e.ColumnIndex].Name;
+            if (field is "Increase" or "Decrease" or UnitsColumn)
             {
-                e.CellStyle!.BackColor = Color.FromArgb(210, 237, 219);
-                e.CellStyle.ForeColor = Color.DarkGreen;
-                e.CellStyle.SelectionBackColor = Color.DarkGreen;
-                e.CellStyle.SelectionForeColor = Color.White;
+                var background = field switch
+                {
+                    "Increase" => Color.FromArgb(215, 239, 226),
+                    "Decrease" => Color.FromArgb(251, 225, 222),
+                    _ => Units(item) > 0 ? Color.FromArgb(181, 225, 194) : Color.White
+                };
+                var foreground = field == "Decrease" ? Color.Maroon : field == "Increase" || Units(item) > 0 ? Color.DarkGreen : PosView.Ink;
+                e.CellStyle!.BackColor = e.CellStyle.SelectionBackColor = background;
+                e.CellStyle.ForeColor = e.CellStyle.SelectionForeColor = foreground;
             }
             if ((e.ColumnIndex == 3 && item.Available < 0) || (e.ColumnIndex == 5 && item.OnHand < 0))
             {

@@ -426,7 +426,7 @@ internal sealed class StoreTerminalForm : PosForm
 internal sealed class StoreLookupForm : PosForm
 {
     private readonly DataGridView grid = HomeTerminalView.Grid();
-    private readonly TextBox search = new() { Width = 260, MaxLength = 100, PlaceholderText = "Item, barcode or code" };
+    private readonly TextBox search = new() { Width = 310, MaxLength = 100, PlaceholderText = "Item, barcode or code" };
     private readonly Label status = PosView.Label("Search current store inventory.", 11);
     private int page;
     private bool loading;
@@ -460,7 +460,7 @@ internal sealed class StoreLookupForm : PosForm
         next.Click += async (_, _) => { page++; await LoadAsync(); };
         var select = PosView.Button("Add to Sale", true, 11); select.Click += (_, _) => SelectItem();
         var close = PosView.Button("Close", size: 11); close.DialogResult = DialogResult.Cancel;
-        HomeTerminalView.Row(layout, HomeTerminalView.Actions(search, find)); HomeTerminalView.Row(layout, grid, true);
+        HomeTerminalView.Row(layout, PosView.FilterRow(search, find)); HomeTerminalView.Row(layout, grid, true);
         HomeTerminalView.Row(layout, HomeTerminalView.Actions(previous, next, select, close)); HomeTerminalView.Row(layout, status);
         Controls.Add(layout); CancelButton = close;
         Shown += async (_, _) => await LoadAsync();

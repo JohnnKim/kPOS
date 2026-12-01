@@ -28,7 +28,7 @@ internal sealed class ProductListForm : PosForm
     private readonly CancellationToken remoteToken;
     private readonly bool selectItem;
     private readonly bool allowAddCode;
-    private readonly TextBox search = new() { Dock = DockStyle.Fill, AccessibleName = "Find product", MaxLength = 80 };
+    private readonly TextBox search = new() { AccessibleName = "Find product", MaxLength = 80 };
     private string? sortField;
     private bool refreshingCatalog, refreshAgain;
     private Dictionary<string, string> searchText = new(StringComparer.OrdinalIgnoreCase);
@@ -84,7 +84,7 @@ internal sealed class ProductListForm : PosForm
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var filters = new TableLayoutPanel
+        var filters = new PosView.FieldTable
         {
             Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(3, 3, 3, 8)
         };

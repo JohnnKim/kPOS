@@ -14,8 +14,8 @@ public sealed class WorkstationFeaturesTests
     [TestMethod]
     public void RegisterClockShowsDateAndTwentyFourHourTime()
     {
-        Assert.AreEqual("Thu, Nov 19, 2026  ·  00:05:09", RegisterClock.Format(new DateTime(2026, 11, 19, 0, 5, 9)));
-        StringAssert.EndsWith(RegisterClock.Format(new DateTime(2026, 11, 19, 23, 59, 59)), "23:59:59");
+        Assert.AreEqual("00:05:09  ·  Thu, Nov 19, 2026", RegisterClock.Format(new DateTime(2026, 11, 19, 0, 5, 9)));
+        StringAssert.StartsWith(RegisterClock.Format(new DateTime(2026, 11, 19, 23, 59, 59)), "23:59:59");
     }
 
     [TestMethod]

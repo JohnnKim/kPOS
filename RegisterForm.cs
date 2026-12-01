@@ -355,13 +355,13 @@ internal sealed partial class RegisterForm : PosForm
 
         void Add(string text, Action command, RegisterIcon icon, bool primary = false)
         {
-            var button = PosView.Button(text, primary, 11);
+            var button = PosView.Button(text, primary, 13);
             registerButtons.Add(command, button);
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5f));
             button.Dock = DockStyle.Fill;
             button.MinimumSize = Size.Empty;
             button.Margin = new Padding(0, 0, actions.Controls.Count == 7 ? 0 : 8, 0);
-            button.Padding = new Padding(6, 3, 6, 3);
+            button.Padding = new Padding(2);
             RegisterActionIcons.Set(button, icon);
             button.Click += (_, _) => RunRegisterAction(command);
             actions.Controls.Add(button);
@@ -564,6 +564,9 @@ internal sealed partial class RegisterForm : PosForm
         ticket.Columns.Add("Discount", "Disc %");
         ticket.Columns.Add("Extended", "Amount");
         PosView.FitTicketColumns(ticket, "Description", "Quantity", "Price", "Discount", "Extended");
+        ticket.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+        ticket.RowTemplate.Height = 64;
+        ticket.ShowCellToolTips = true;
         foreach (DataGridViewColumn column in ticket.Columns)
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
         foreach (string name in new[] { "Quantity", "Price", "Discount", "Extended" })

@@ -11,7 +11,7 @@ internal sealed class RegisterClock : Label
         Font = PosView.Text(12); ForeColor = Color.White; Text = Format(DateTime.Now);
         timer.Tick += (_, _) => Text = Format(DateTime.Now);
     }
-    internal static string Format(DateTime time) => time.ToString("ddd, MMM d, yyyy  ·  HH:mm:ss", CultureInfo.InvariantCulture);
+    internal static string Format(DateTime time) => time.ToString("HH:mm:ss  ·  ddd, MMM d, yyyy", CultureInfo.InvariantCulture);
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Text = Format(DateTime.Now); timer.Start(); }
     protected override void OnHandleDestroyed(EventArgs e) { timer.Stop(); base.OnHandleDestroyed(e); }
     protected override void Dispose(bool disposing) { if(disposing) timer.Dispose(); base.Dispose(disposing); }

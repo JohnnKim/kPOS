@@ -60,6 +60,9 @@ public sealed class ScalingLayoutTests
             int gap = right.Left - left.Right;
             foreach (int distance in new[] { toolbar.Top-header.Bottom, left.Top-toolbar.Bottom, scan.Top-left.Bottom, keysBox.Top-right.Bottom })
                 Assert.IsTrue(Math.Abs(distance-gap) <= 1, $"Expected gap {gap}px, measured {distance}px.");
+            var clock = Children(window).OfType<RegisterClock>().Single();
+            var legal = Children(window).OfType<Label>().Single(label => label.Text.StartsWith("Legal Date", StringComparison.Ordinal));
+            Assert.AreEqual(BoundsOf(clock).Right, BoundsOf(legal).Right);
             var title=Children(window).OfType<Label>().Single(label=>label.Text=="kPOS");
             return((double)ticket.Width/canvas.Width,(double)(ticket.PointToScreen(Point.Empty).Y-canvas.PointToScreen(Point.Empty).Y)/canvas.Height,(double)title.Font.Size/canvas.Width);
         }
@@ -149,6 +152,7 @@ public sealed class ScalingLayoutTests
             Assert.AreEqual(fromBounds.Top, toBounds.Top, $"Both dates must be on the same row at width {width}.");
             Assert.AreEqual(fromBounds.Size, toBounds.Size, $"Both date inputs must be the same size at width {width}.");
             Assert.IsTrue(fromBounds.Right < toBounds.Left);
+            if (!remote) Assert.IsTrue(toBounds.Left - fromBounds.Right < 35, "Keep date fields together.");
         }
     }
 

@@ -126,6 +126,12 @@ public sealed class WindowLayoutTests
                     tabs.SelectedTab = page;
                     Application.DoEvents();
                     CheckControls(window);
+                    if (page.Tag is RecordReport.Closeout)
+                    {
+                        var grid = Descendants(page).OfType<DataGridView>().Single();
+                        Assert.IsFalse(grid.Controls.OfType<HScrollBar>().Any(bar => bar.Visible),
+                            $"Closeout columns should fit at {width}px.");
+                    }
                     if (width == 1280) VerifyTableFonts(window);
                 }
             }
@@ -155,6 +161,14 @@ public sealed class WindowLayoutTests
 
     internal static void CheckControls(Form window)
     {
+        foreach (var table in Descendants(window).OfType<PosView.FieldTable>().Where(t => t.Visible))
+        {
+            foreach (var row in table.Controls.Cast<Control>().Where(c => c.Visible).GroupBy(table.GetRow))
+            {
+                var centers = row.Select(c => c.Top + c.Height / 2).ToArray();
+                Assert.IsTrue(centers.Max() - centers.Min() <= 2, $"{window.Text}: filter fields must share a centerline.");
+            }
+        }
         foreach (var row in Descendants(window).OfType<FlowLayoutPanel>().Where(panel => panel.Visible &&
             panel.FlowDirection is FlowDirection.LeftToRight or FlowDirection.RightToLeft))
         {
@@ -172,6 +186,20 @@ public sealed class WindowLayoutTests
         {
             if (!control.Visible || control is not (Button or Label or TextBox or ComboBox or DateTimePicker or NumericUpDown or CheckBox or RadioButton))
                 continue;
+            if (control is TextBox { PlaceholderText.Length: > 0 } search &&
+                search.PlaceholderText is not ("Drawer count" or "HTTPS address from Host Terminal") &&
+                !search.PlaceholderText.StartsWith("https://", StringComparison.Ordinal))
+            {
+                int width = TextRenderer.MeasureText(search.PlaceholderText, search.Font).Width;
+                Assert.IsTrue(width <= search.ClientSize.Width - 2,
+                    $"{window.Text}: search hint '{search.PlaceholderText}' needs {width}px, field has {search.ClientSize.Width}px.");
+            }
+            if (control is ComboBox { AccessibleName: "Output" } output)
+            {
+                int needed = output.Items.Cast<object>().Max(item => TextRenderer.MeasureText(output.GetItemText(item), output.Font).Width);
+                Assert.IsTrue(needed + SystemInformation.VerticalScrollBarWidth + 4 <= output.Width,
+                    "Every printer output name must fit in the closed selector.");
+            }
             if (control is Label && control.Text.Length == 0)
                 continue;
             Assert.IsTrue(control.ClientSize.Width > 0 && control.ClientSize.Height > 0,

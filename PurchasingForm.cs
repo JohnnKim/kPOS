@@ -30,7 +30,7 @@ internal sealed class PurchasingForm : PosForm
     private readonly bool receivingOnly;
     private PurchasingSnapshot? snapshot;
     private readonly DataGridView items = HomeTerminalView.Grid(), orders = HomeTerminalView.Grid(), lines = HomeTerminalView.Grid();
-    private readonly TextBox search = new() { Width = 240, PlaceholderText = "Barcode, brand, item or vendor" };
+    private readonly TextBox search = new() { Width = 240, PlaceholderText = "Find an item" };
     private readonly ComboBox vendor = new() { Width = 210, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox vendorOnly=new(){Text="This vendor only",AutoSize=true,Checked=true};
     private bool rendering;
@@ -68,7 +68,7 @@ internal sealed class PurchasingForm : PosForm
         var worksheet = HomeTerminalView.Layout();
         if (!receivingOnly)
         {
-            HomeTerminalView.Row(worksheet, HomeTerminalView.Actions(vendor, vendorOnly, period, search));
+            HomeTerminalView.Row(worksheet, PosView.FilterRow(vendor, vendorOnly, period, search));
             HomeTerminalView.Row(worksheet, HomeTerminalView.Actions(PosView.Label("Order qty",11), quantity, cases,
                 Action("Save Draft", SaveDraftAsync), Action("Assign Vendor", AssignAsync), Action("Stock Count / Delivery", StockAsync)));
             HomeTerminalView.Row(worksheet, items, true);

@@ -8,20 +8,29 @@ internal static class RegisterActionIcons
 {
     public static void Set(Button button, RegisterIcon icon)
     {
-        button.TextImageRelation = TextImageRelation.ImageBeforeText;
-        button.ImageAlign = ContentAlignment.MiddleCenter;
+        button.TextAlign = ContentAlignment.MiddleCenter;
+        Bitmap? image = null;
+        button.Paint += (_, e) =>
+        {
+            if (image is null) return;
+            int textWidth = TextRenderer.MeasureText(e.Graphics, button.Text, button.Font).Width;
+            int spare = (button.ClientSize.Width - textWidth) / 2;
+            int gap = button.LogicalToDeviceUnits(4);
+            if (spare >= image.Width + 2 * gap)
+                e.Graphics.DrawImageUnscaled(image, spare - gap - image.Width, (button.ClientSize.Height - image.Height) / 2);
+        };
         button.HandleCreated += (_, _) => Refresh();
         button.DpiChangedAfterParent += (_, _) => Refresh();
-        button.Disposed += (_, _) => button.Image?.Dispose();
+        button.Disposed += (_, _) => image?.Dispose();
         Refresh();
 
         void Refresh()
         {
             int size = button.LogicalToDeviceUnits(18);
-            if (button.Image?.Width == size)
+            if (image?.Width == size)
                 return;
 
-            Image? previous = button.Image;
+            Image? previous = image;
             var bitmap = new Bitmap(size, size);
             using Graphics graphics = Graphics.FromImage(bitmap);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -75,7 +84,8 @@ internal static class RegisterActionIcons
                     break;
             }
 
-            button.Image = bitmap;
+            image = bitmap;
+            button.Invalidate();
             previous?.Dispose();
         }
     }

@@ -45,6 +45,9 @@ public sealed class RetailReportTests
         sale.Add(item,false);
         var rates = new TaxSettings(8.95m,CigRate:2.9m);
         Assert.AreEqual(.29m,sale.GetTotals(rates).Tax);
+        var combined = new Sale();
+        combined.Add(item with { IsTaxable = true }, false);
+        Assert.AreEqual(1.19m, combined.GetTotals(rates).Tax); // $0.90 sales plus $0.29 tobacco.
         sale.RefundLine(0);
         Assert.AreEqual(-.29m,sale.GetTotals(rates).Tax);
         sale.TaxExempt=true;

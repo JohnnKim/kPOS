@@ -117,9 +117,27 @@ internal static class PosView
 
     public static Label BannerAmount(string text, float size) => new AmountLabel(text,size);
 
+    internal sealed class FieldTable : TableLayoutPanel
+    {
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            // Native single-line inputs can adopt a different height after WinForms
+            // positions them. Center their actual bounds inside the finished row.
+            var heights = GetRowHeights();
+            foreach (Control field in Controls)
+            {
+                int row = GetRow(field);
+                if (!field.Visible || row < 0 || row >= heights.Length || GetRowSpan(field) != 1) continue;
+                int y = DisplayRectangle.Top + heights.Take(row).Sum() + (heights[row] - field.Height) / 2;
+                if (field.Top != y) field.Top = y;
+            }
+        }
+    }
+
     internal static TableLayoutPanel FilterFields(params (string Caption, Control Input)[] fields)
     {
-        var row = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = fields.Length, RowCount = 2 };
+        var row = new FieldTable { AutoSize = true, Dock = DockStyle.Top, ColumnCount = fields.Length, RowCount = 2 };
         row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         for (int column = 0; column < fields.Length; column++)

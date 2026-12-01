@@ -114,6 +114,8 @@ internal sealed class ProportionalLayout : IDisposable
             var key=(original.Family,Math.Max(minimum,(float)Math.Round(original.Size*scale,2)),original.Style);
             if(!owned.TryGetValue(key,out Font? font)){font=new Font(key.Family,key.Item2,key.Style);owned[key]=font;}
             control.Font=font;
+            if (control is ComboBox { DrawMode: DrawMode.Normal } combo)
+                combo.Height = combo.PreferredHeight;
         }
         foreach(Control child in control.Controls)ApplyFonts(child);
     }

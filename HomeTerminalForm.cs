@@ -11,8 +11,8 @@ internal sealed class HomeTerminalForm : PosForm
     private readonly TextBox key = new() { UseSystemPasswordChar = true };
     private readonly TextBox terminalName = new() { Text = Environment.MachineName, MaxLength = 64 };
     private readonly ComboBox stockFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 155 };
-    private readonly TextBox search = new() { Width = 230, MaxLength = 100, PlaceholderText = "Name, barcode, or code" };
-    private readonly TextBox catalogSearch = new() { Width = 210, MaxLength = 100, PlaceholderText = "Item, brand, or supplier" };
+    private readonly TextBox search = new() { Width = 310, MaxLength = 100, PlaceholderText = "Name, barcode or code" };
+    private readonly TextBox catalogSearch = new() { Width = 310, MaxLength = 100, PlaceholderText = "Item, brand or vendor" };
     private readonly NumericUpDown units = new() { Minimum = 1, Maximum = 999999, Value = 1, Width = 100 };
     private readonly CheckBox sound = new() { Text = "Order sound", AutoSize = true };
     private readonly CheckBox refresh = new() { Text = "Live data", AutoSize = true, Checked = true, Enabled = false };
@@ -123,7 +123,7 @@ internal sealed class HomeTerminalForm : PosForm
         submit.Click += async (_, _) => await RunAsync(SubmitAsync);
         operationButtons.Add(submit);
         var inventory = HomeTerminalView.Layout();
-        HomeTerminalView.Row(inventory, HomeTerminalView.Actions(search, stockFilter, searchButton, details));
+        HomeTerminalView.Row(inventory, PosView.FilterRow(search, stockFilter, searchButton, details));
         HomeTerminalView.Row(inventory, items, true);
         HomeTerminalView.Row(inventory, HomeTerminalView.Actions(
             Button("Previous", async () => { inventoryPage = Math.Max(0, inventoryPage - 1); await LoadInventoryAsync(); }),
@@ -134,7 +134,7 @@ internal sealed class HomeTerminalForm : PosForm
         var catalogLayout = HomeTerminalView.Layout();
         var findCatalog = Button("Search Catalog", async () => { catalogPage = 0; activeCatalogSearch = catalogSearch.Text.Trim(); await LoadCatalogAsync(); });
         catalogSearch.KeyDown += (_, e) => { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; findCatalog.PerformClick(); } };
-        HomeTerminalView.Row(catalogLayout, HomeTerminalView.Actions(catalogSearch, findCatalog));
+        HomeTerminalView.Row(catalogLayout, PosView.FilterRow(catalogSearch, findCatalog));
         HomeTerminalView.Row(catalogLayout, HomeTerminalView.Actions(Button("Refresh Catalog", LoadCatalogAsync),
             Button("Item Details", () => ViewItemAsync(catalog)),
             Button("Previous", async () => { catalogPage = Math.Max(0, catalogPage - 1); await LoadCatalogAsync(); }),

@@ -77,8 +77,13 @@ internal sealed class RecordsForm : PosForm
         }
         fields.Add(("From", from));
         fields.Add(("To", through));
-        layout.Controls.Add(PosView.FilterFields(fields.ToArray()), 0, 0);
-        from.Anchor = through.Anchor = AnchorStyles.Left;
+        var dateFields = PosView.FilterFields(fields.ToArray());
+        dateFields.Dock = DockStyle.None;
+        dateFields.Anchor = AnchorStyles.Left;
+        dateFields.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        foreach (ColumnStyle column in dateFields.ColumnStyles) column.SizeType = SizeType.AutoSize;
+        foreach (var (_, input) in fields) input.Anchor = AnchorStyles.Left;
+        layout.Controls.Add(dateFields, 0, 0);
 
         if (product is null)
         {
@@ -437,11 +442,20 @@ internal sealed class RecordsForm : PosForm
             column.HeaderText = field switch
             {
                 "Business date" => "Date",
+                "Close number" => "Close #",
+                "Drawer expenses" when report == RecordReport.Closeout => "Expenses",
+                "Cash over/short" => "Cash O/S",
+                "Card over/short" => "Card O/S",
                 "Quantity" => "Qty",
                 "Units per case" => "Case Qty",
                 _ => field
             };
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
+            if (report == RecordReport.Closeout)
+            {
+                column.ToolTipText = field;
+                column.MinimumWidth = field == "Notes" ? 75 : 45;
+            }
             column.MinimumWidth = Math.Max(column.MinimumWidth, column.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true));
             if (field is "Subtotal" or "Discounts" or "Tax" or "Total" or "Received" or "Change" or "Unit price" or
                 "Case price" or "Discount" or "Net sales" or "Lottery" or "Cash over/short" or "Card over/short" or

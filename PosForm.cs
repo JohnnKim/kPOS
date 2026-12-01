@@ -64,15 +64,15 @@ internal class PosForm : Form
                 child.Margin = new Padding(child.Margin.Left, inset, child.Margin.Right, inset);
             }
         }
-        if (this is CloseoutForm)
+        if (this is CloseoutForm or BackupOptionsForm)
         {
-            // The closeout already uses native DPI-aware tables. Let them lay out once.
-            var closeoutLayout = Controls.OfType<TableLayoutPanel>().Single();
+            // These dialogs use native DPI-aware auto-sized tables.
+            var dialogLayout = Controls.OfType<TableLayoutPanel>().Single();
             Rectangle work = Screen.FromControl(Owner ?? this).WorkingArea;
             Size frame = Size - ClientSize;
-            int width = Math.Min(LogicalToDeviceUnits(950), work.Width - frame.Width);
+            int width = Math.Min(LogicalToDeviceUnits(this is BackupOptionsForm ? 810 : 950), work.Width - frame.Width);
             ClientSize = new Size(width, Math.Min(work.Height - frame.Height,
-                closeoutLayout.GetPreferredSize(new Size(width, 0)).Height + Padding.Vertical + 4));
+                dialogLayout.GetPreferredSize(new Size(width, 0)).Height + Padding.Vertical + 4));
             return;
         }
 

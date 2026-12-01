@@ -76,7 +76,7 @@ internal sealed class ItemSelectionForm : PosForm
         var field = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, AccessibleName = "Search by" };
         field.Items.AddRange(["Barcode", "Name", "Item code"]);
         field.SelectedIndex = 0;
-        var search = new TextBox { Width = 360, PlaceholderText = "Scan a barcode or find an item by name" };
+        var search = new TextBox { Width = 360, PlaceholderText = "Scan barcode" };
         var count = PosView.Label("0 selected", 11);
         var grid = new DataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowHeadersVisible = false,
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
@@ -120,7 +120,7 @@ internal sealed class ItemSelectionForm : PosForm
             grid.Invalidate();
         }
         search.TextChanged += (_, _) => Filter();
-        field.SelectedIndexChanged += (_, _) => { Filter(); search.Focus(); };
+        field.SelectedIndexChanged += (_, _) => { search.PlaceholderText = field.SelectedIndex switch { 1 => "Item name", 2 => "Item code", _ => "Scan barcode" }; Filter(); search.Focus(); };
         search.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
@@ -132,7 +132,7 @@ internal sealed class ItemSelectionForm : PosForm
             selected.Add(labels ? p.ScannedBarcode ?? p.Barcode : p.Barcode); search.Clear(); count.Text = $"{selected.Count} selected"; grid.Invalidate();
         };
         var layout = HomeTerminalView.Layout();
-        HomeTerminalView.Row(layout, HomeTerminalView.Actions(PosView.Label("Search by",11), field, search, count));
+        HomeTerminalView.Row(layout, PosView.FilterRow(PosView.Label("Search by",11), field, search, count));
         HomeTerminalView.Row(layout, grid, true);
         var start = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 155 };
         var end = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 155 };
@@ -142,8 +142,8 @@ internal sealed class ItemSelectionForm : PosForm
         var amount = new NumericUpDown { Maximum = 100, DecimalPlaces = 2, Width = 110 };
         Label RowLabel(string text) { var l = PosView.Label(text, 11); l.Margin = new Padding(4, 6, 4, 2); l.Anchor = AnchorStyles.Left; return l; } var valueLabel = RowLabel("Percent (%)"); mode.SelectedIndexChanged += (_, _) => { amount.Maximum = mode.SelectedIndex == 0 ? 100 : 999999.99m; valueLabel.Text = mode.SelectedIndex == 0 ? "Percent (%)" : "Sale price ($)"; };
         var copies = new NumericUpDown { Minimum = 1, Maximum = 100, Value = 1, Width = 80 };
-        if (labels) HomeTerminalView.Row(layout, HomeTerminalView.Actions(RowLabel("Labels per item"), copies));
-        else HomeTerminalView.Row(layout, HomeTerminalView.Actions(RowLabel("From"), start, RowLabel("Through"), end, RowLabel("Discount type"), mode, valueLabel, amount));
+        if (labels) HomeTerminalView.Row(layout, PosView.FilterRow(RowLabel("Labels per item"), copies));
+        else HomeTerminalView.Row(layout, PosView.FilterRow(RowLabel("From"), start, RowLabel("Through"), end, RowLabel("Discount type"), mode, valueLabel, amount));
         var apply = PosView.Button(labels ? "Preview labels" : "Save Promotion", primary: true);
         apply.Click += (_, _) =>
         {
