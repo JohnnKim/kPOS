@@ -341,7 +341,16 @@ internal sealed class HomeTerminalForm : PosForm
         if(from.Value.Date > through.Value.Date) throw new ArgumentException("From must be on or before Through.");
         var source = Connected;
         HomeTable table = await source.ReportAsync(kind, DateOnly.FromDateTime(from.Value), DateOnly.FromDateTime(through.Value), reportPage, null, null, closing.Token);
-        if(IsDisposed || !ReferenceEquals(source, client)) return; records.DataSource = table.ToDataTable(); records.Enabled = true; reportMore = table.More;
+        if(IsDisposed || !ReferenceEquals(source, client)) return;
+        var result = table.ToDataTable();
+        if (kind == RecordReport.TerminalSales)
+        {
+            foreach (string name in new[] { "Cash", "Card" })
+                if (result.Columns.Contains(name)) result.Columns.Remove(name);
+        }
+        records.DataSource = result;
+        records.Enabled = true;
+        reportMore = table.More;
         if(records.Columns["Tax detail"] is DataGridViewColumn internalDetail) internalDetail.Visible = false;
         status.Text = $"{report.Text} · page {reportPage + 1}.";
     }

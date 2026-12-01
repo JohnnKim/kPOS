@@ -155,6 +155,19 @@ public sealed class WindowLayoutTests
 
     internal static void CheckControls(Form window)
     {
+        foreach (var row in Descendants(window).OfType<FlowLayoutPanel>().Where(panel => panel.Visible &&
+            panel.FlowDirection is FlowDirection.LeftToRight or FlowDirection.RightToLeft))
+        {
+            Control? previous = null;
+            foreach (var field in row.Controls.Cast<Control>().Where(c => c.Visible && c is Label or ButtonBase or TextBoxBase or ComboBox or DateTimePicker or UpDownBase))
+            {
+                if (previous is not null && previous.Top < field.Bottom && field.Top < previous.Bottom)
+                    Assert.IsTrue(Math.Abs(previous.Top + previous.Height / 2 - field.Top - field.Height / 2) <= 2,
+                        $"{window.Text}: centers of '{previous.Text}' and '{field.Text}' differ: {previous.Bounds}, {field.Bounds}.");
+                previous = field;
+            }
+        }
+
         foreach (Control control in Descendants(window).ToArray())
         {
             if (!control.Visible || control is not (Button or Label or TextBox or ComboBox or DateTimePicker or NumericUpDown or CheckBox or RadioButton))

@@ -128,7 +128,7 @@ internal static class PosView
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / fields.Length));
             var label = Label(caption, 11);
             label.Margin = new Padding(3, 0, 3, 2);
-            input.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            input.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             input.Margin = new Padding(3, 0, 8, 3);
             row.Controls.Add(label, column, 0);
             row.Controls.Add(input, column, 1);
@@ -136,9 +136,40 @@ internal static class PosView
         return row;
     }
 
+    private sealed class CenteredFilterRow : FlowLayoutPanel
+    {
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            var line = new List<Control>();
+            foreach (Control child in Controls)
+            {
+                if (!child.Visible) continue;
+                if (line.Count > 0 && child.Left < line[^1].Right)
+                {
+                    CenterLine(line);
+                    line.Clear();
+                }
+                line.Add(child);
+            }
+            CenterLine(line);
+        }
+
+        private static void CenterLine(List<Control> line)
+        {
+            if (line.Count < 2) return;
+            int center = (line.Min(c => c.Top) + line.Max(c => c.Bottom)) / 2;
+            foreach (Control child in line)
+            {
+                int top = center - child.Height / 2;
+                if (child.Top != top) child.Top = top;
+            }
+        }
+    }
+
     internal static FlowLayoutPanel FilterRow(params Control[] controls)
     {
-        var row = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        var row = new CenteredFilterRow { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
         foreach (Control control in controls)
         {
             control.Anchor = AnchorStyles.Left;

@@ -317,8 +317,9 @@ internal sealed partial class RegisterForm : PosForm
         identity.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); identity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         identity.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var version = PosView.Label($"v{ReleaseVersion.RunningVersion}", 9, color: Color.LightGray);
-        version.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
-        version.Margin = new Padding(10, 0, 0, 10);
+        version.Anchor = AnchorStyles.Left;
+        version.Margin = new Padding(10, 0, 8, 0);
+        lanLight.Margin = Padding.Empty;
         identity.ColumnCount = 3;
         identity.ColumnStyles[1] = new ColumnStyle(SizeType.AutoSize);
         identity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

@@ -44,13 +44,7 @@ internal class PosForm : Form
     {
         if (value && !prepared)
             PrepareLayout();
-        if (value && this is CloseoutForm && !IsHandleCreated && canvas is not null)
-        {
-            PosView.SuspendLayoutTree(canvas);
-            try { base.SetVisibleCore(true); }
-            finally { PosView.ResumeLayoutTree(canvas); }
-        }
-        else base.SetVisibleCore(value);
+        base.SetVisibleCore(value);
     }
 
     private void PrepareLayout()
@@ -58,6 +52,29 @@ internal class PosForm : Form
         if (prepared)
             return;
         prepared = true;
+
+        foreach (var row in Descendants(this).OfType<FlowLayoutPanel>()
+            .Where(row => row.FlowDirection is FlowDirection.LeftToRight or FlowDirection.RightToLeft))
+        {
+            foreach (Control child in row.Controls)
+            {
+                if (child.Dock != DockStyle.None) continue;
+                child.Anchor = AnchorStyles.Left;
+                int inset = Math.Max(child.Margin.Top, child.Margin.Bottom);
+                child.Margin = new Padding(child.Margin.Left, inset, child.Margin.Right, inset);
+            }
+        }
+        if (this is CloseoutForm)
+        {
+            // The closeout already uses native DPI-aware tables. Let them lay out once.
+            var closeoutLayout = Controls.OfType<TableLayoutPanel>().Single();
+            Rectangle work = Screen.FromControl(Owner ?? this).WorkingArea;
+            Size frame = Size - ClientSize;
+            int width = Math.Min(LogicalToDeviceUnits(950), work.Width - frame.Width);
+            ClientSize = new Size(width, Math.Min(work.Height - frame.Height,
+                closeoutLayout.GetPreferredSize(new Size(width, 0)).Height + Padding.Vertical + 4));
+            return;
+        }
 
         FormWindowState state = WindowState;
         WindowState = FormWindowState.Normal;
@@ -104,7 +121,7 @@ internal class PosForm : Form
                 Math.Max(minimumCanvas.Height, preferred.Height + 4));
         }
         if (this is RegisterForm) minimumCanvas = LogicalToDeviceUnits(new Size(1440, 810));
-        if(this is CloseoutForm)minimumCanvas.Height+=32;
+
         canvas.Size=minimumCanvas;canvas.PerformLayout();
         proportional=new ProportionalLayout(canvas);
         if (this is not RegisterForm)

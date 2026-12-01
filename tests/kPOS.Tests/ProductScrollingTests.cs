@@ -34,6 +34,11 @@ public sealed class ProductScrollingTests
         Assert.IsTrue(TextRenderer.MeasureText(products[^1].Barcode, style.Font).Width + style.Padding.Horizontal <= barcode.Width,
             "Scrolling must show the full barcode of the newly visible item.");
 
+        int[] widths = grid.Columns.Cast<DataGridViewColumn>().Select(c => c.Width).ToArray();
+        search.Text = "No matching product";
+        Application.DoEvents();
+        Assert.AreEqual(0, grid.RowCount);
+        CollectionAssert.AreEqual(widths, grid.Columns.Cast<DataGridViewColumn>().Select(c => c.Width).ToArray());
         search.Text = "Product 249";
         Assert.AreEqual(100, grid.RowCount);
         Assert.AreEqual(0, grid.FirstDisplayedScrollingRowIndex);
@@ -41,6 +46,8 @@ public sealed class ProductScrollingTests
         search.Text = products[^1].Barcode;
         Assert.AreEqual(1, grid.RowCount);
         Assert.AreEqual(products[^1].Description, grid[description.Index, 0].Value);
+        Application.DoEvents();
+        CollectionAssert.AreEqual(widths, grid.Columns.Cast<DataGridViewColumn>().Select(c => c.Width).ToArray());
         search.Clear();
         Assert.AreEqual(products.Length, grid.RowCount);
         Assert.IsTrue(cellRequests < products.Length / 2, $"Only visible rows should be measured or rendered. Requested {cellRequests} cells.");

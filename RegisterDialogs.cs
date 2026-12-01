@@ -229,16 +229,12 @@ internal sealed class ProductListForm : PosForm
             if (selectItem)
             {
                 column.MinimumWidth = column.Name switch { "OnHand" => 68, "Barcode" => 24, _ => 20 };
-                column.AutoSizeMode = column.Name == "Barcode" ? DataGridViewAutoSizeColumnMode.DisplayedCells : DataGridViewAutoSizeColumnMode.Fill;
+                column.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
                 column.FillWeight = weights[column.Name];
             }
         }
-        if (selectItem)
-            grid.Scroll += (_, e) =>
-            {
-                if (e.ScrollOrientation == ScrollOrientation.VerticalScroll)
-                    FitVisibleBarcodes();
-            };
+        grid.SizeChanged += (_, _) => QueueColumnFit();
+        grid.CellStyleContentChanged += (_, _) => QueueColumnFit();
         grid.ColumnHeaderMouseClick += (_, e) =>
         {
             if (e.ColumnIndex < 0) return;
@@ -275,6 +271,7 @@ internal sealed class ProductListForm : PosForm
         };
         Shown += (_, _) =>
         {
+            FitSearchColumns();
             search.Focus();
             search.SelectAll();
             grid.ResetScrollPosition();
@@ -339,6 +336,11 @@ internal sealed class ProductListForm : PosForm
 
     private void IndexSearch()
     {
+        var barcodes = products.Select(p => p.Barcode).ToLookup(code => code.All(char.IsAsciiDigit));
+        int digits = barcodes[true].Select(code => code.Length).DefaultIfEmpty().Max();
+        barcodeSamples = barcodes[false].Append(new string('0', digits)).ToArray();
+        barcodeFont = null;
+        QueueColumnFit();
         sortedProducts = null;
         searchText = products.ToDictionary(p => p.Barcode, p => {
             var detail = catalog.GetValueOrDefault(p.Barcode);
@@ -402,7 +404,7 @@ internal sealed class ProductListForm : PosForm
             grid.CurrentCell = grid.Rows[0].Cells["Description"];
         grid.Invalidate();
         grid.ResetScrollPosition();
-        if (selectItem) FitVisibleBarcodes();
+
         previousPage.Visible = nextPage.Visible = !selectItem && products.Count > PageSize;
         previousPage.Enabled = pageStart > 0;
         nextPage.Enabled = pageStart + matches.Length < results.Length;
@@ -411,10 +413,36 @@ internal sealed class ProductListForm : PosForm
             : search.TextLength == 0 ? $"{results.Length:N0} items" : $"{results.Length:N0} of {products.Count:N0} items";
     }
 
-    private void FitVisibleBarcodes()
+    private bool fitQueued;
+    private string[] barcodeSamples = [""];
+    private Font? barcodeFont;
+    private int barcodeTextWidth;
+    private void QueueColumnFit()
     {
-        if (grid.IsHandleCreated)
-            grid.AutoResizeColumn(grid.Columns["Barcode"]!.Index, DataGridViewAutoSizeColumnMode.DisplayedCells);
+        if (fitQueued || !grid.IsHandleCreated || grid.IsDisposed) return;
+        fitQueued = true;
+        grid.BeginInvoke(() => { fitQueued = false; if (!IsDisposed) FitSearchColumns(); });
+    }
+
+    private void FitSearchColumns()
+    {
+        var barcode = grid.Columns["Barcode"];
+        if (barcode is null || grid.ClientSize.Width < 1) return;
+        var style = barcode.InheritedStyle!;
+        if (!Equals(barcodeFont, style.Font))
+        {
+            barcodeFont = style.Font;
+            barcodeTextWidth = barcodeSamples.Max(code => TextRenderer.MeasureText(code, barcodeFont).Width);
+        }
+        int width = barcodeTextWidth + style.Padding.Horizontal + 12;
+        barcode.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
+        barcode.Width = Math.Max(width, barcode.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true));
+        if (!selectItem) return;
+        var others = grid.Columns.Cast<DataGridViewColumn>().Where(c => c != barcode).ToArray();
+        int budget = grid.Width - barcode.Width - SystemInformation.VerticalScrollBarWidth - 3;
+        float total = others.Sum(c => weights[c.Name]);
+        foreach (var column in others)
+            column.Width = Math.Max(column.MinimumWidth, (int)(budget * weights[column.Name] / total));
     }
 
     private Product? CurrentProduct => grid.CurrentCell is DataGridViewCell cell && (uint)cell.RowIndex < (uint)matches.Length

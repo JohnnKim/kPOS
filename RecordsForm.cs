@@ -20,6 +20,7 @@ internal sealed class RecordsForm : PosForm
     private readonly Button archive = PosView.Button("&Archive Day", size: 10);
     private readonly Button details = PosView.Button("Sale &Details", size: 10);
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(6, 8, 3, 3) };
+    private readonly Dictionary<RecordReport, (DateOnly Start, DateOnly End, long Offset, bool More)> loaded = [];
     private long offset;
     private bool saving;
     private int reportVersion;
@@ -77,7 +78,7 @@ internal sealed class RecordsForm : PosForm
         fields.Add(("From", from));
         fields.Add(("To", through));
         layout.Controls.Add(PosView.FilterFields(fields.ToArray()), 0, 0);
-        from.Anchor = through.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        from.Anchor = through.Anchor = AnchorStyles.Left;
 
         if (product is null)
         {
@@ -135,8 +136,8 @@ internal sealed class RecordsForm : PosForm
         Controls.Add(layout);
 
         Shown += async (_, _) => await RefreshReport(reset: true);
-        if (data is not null) _ = new LocalDataWatch(this, data, async () => { if (!saving) await RefreshReport(reset: false); });
-        if (remote is not null) this.WatchRemoteChanges(remote, revision => _ = RefreshReport(reset: false), remoteToken);
+        if (data is not null) _ = new LocalDataWatch(this, data, async () => { if (!saving) { loaded.Clear(); await RefreshReport(reset: false); } });
+        if (remote is not null) this.WatchRemoteChanges(remote, revision => { loaded.Clear(); _ = RefreshReport(reset: false); }, remoteToken);
         tabs.SelectedIndexChanged += async (_, _) => await RefreshReport(reset: true);
         from.ValueChanged += async (_, _) => await RefreshReport(reset: true);
         through.ValueChanged += async (_, _) => await RefreshReport(reset: true);
@@ -204,7 +205,10 @@ internal sealed class RecordsForm : PosForm
         {
             DataTable results;
             bool more;
-            if (data is not null)
+            bool cached = loaded.TryGetValue(report, out var previousLoad) && previousLoad.Start == start &&
+                previousLoad.End == end && previousLoad.Offset == offset && grid.DataSource is DataTable;
+            if (cached) { results = (DataTable)grid.DataSource!; more = previousLoad.More; }
+            else if (data is not null)
             {
                 results = data.ReadReport(report, start, end, barcode, limit: PageSize + 1, offset: offset);
                 more = results.Rows.Count > PageSize;
@@ -220,7 +224,7 @@ internal sealed class RecordsForm : PosForm
             }
             next.Enabled = more;
             previous.Enabled = offset > 0;
-            Bind(grid, results, report);
+            if (!cached) { Bind(grid, results, report); loaded[report] = (start, end, offset, more); }
             status.Text = report switch
             {
                 RecordReport.Totals => "",
@@ -355,8 +359,8 @@ internal sealed class RecordsForm : PosForm
         };
         PosView.Grid(grid, 10, 43);
         grid.ColumnHeadersDefaultCellStyle.Font = PosView.Text(10, FontStyle.Bold);
-        grid.ColumnHeadersHeight = 47;
-        grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        grid.ColumnHeadersHeight = 34;
+        grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
         grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells;
@@ -403,7 +407,7 @@ internal sealed class RecordsForm : PosForm
                     (individualSale && field == "Type"),
                 RecordReport.ItemTotals => field != "Type",
                 RecordReport.PriceHistory => field != "Code",
-                RecordReport.TerminalSales => field != "Terminal ID",
+                RecordReport.TerminalSales => field is "Terminal" or "Transactions" or "Total",
                 RecordReport.Closeout => field is "Business date" or "Close number" or "Sales" or "Revised total" or "Drawer expenses" or
                     "Cash over/short" or "Card over/short" or "Cash deposit" or "Notes",
                 _ => true
@@ -437,14 +441,8 @@ internal sealed class RecordsForm : PosForm
                 "Units per case" => "Case Qty",
                 _ => field
             };
-            // Allow two header lines at the shared height, widening the column for long words.
-            string[] words = column.HeaderText.Split(' ');
-            var font = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
-            int WidthOf(string text) => TextRenderer.MeasureText(text, font).Width;
-            int required = WidthOf(column.HeaderText);
-            for (int split = 1; split < words.Length; split++)
-                required = Math.Min(required, Math.Max(WidthOf(string.Join(" ", words[..split])), WidthOf(string.Join(" ", words[split..]))));
-            column.MinimumWidth = Math.Max(column.MinimumWidth, required + grid.ColumnHeadersDefaultCellStyle.Padding.Horizontal + 4);
+            column.SortMode = DataGridViewColumnSortMode.NotSortable;
+            column.MinimumWidth = Math.Max(column.MinimumWidth, column.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true));
             if (field is "Subtotal" or "Discounts" or "Tax" or "Total" or "Received" or "Change" or "Unit price" or
                 "Case price" or "Discount" or "Net sales" or "Lottery" or "Cash over/short" or "Card over/short" or
                 "Cash deposit" or "Amount" or "Drawer expenses" or "Revised total")

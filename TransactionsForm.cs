@@ -68,9 +68,10 @@ internal sealed class TransactionsForm : PosForm
                 {
                     if(grid.Columns[name] is not DataGridViewColumn column) continue;
                     column.DisplayIndex = Array.IndexOf(visible, name);
-                    column.Width = name switch { "Time" => 95, "Total" => 110, "Items" => 70, "Payment" => 95, "Entry" => 130, _ => 250 };
                     if(name == "Total") column.DefaultCellStyle.Format = "C2";
-                    if(name == "Sale ID") { column.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill; column.MinimumWidth = 200; }
+                    column.SortMode = DataGridViewColumnSortMode.NotSortable;
+                    column.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
+
                 }
                 status.Text = $"{rows.Rows.Count:N0} transactions · Ctrl/Shift selects multiple receipts";
                 grid.Focus();

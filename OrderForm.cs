@@ -109,6 +109,7 @@ internal sealed class OrderForm : PosForm
         receive.Click += async (_, _) => await Act(ReceiveOrder);
         Shown += async (_, _) =>
         {
+            QueueItemWidths();
             search.Focus();
             if (remote is not null) await Reload();
         };
@@ -145,8 +146,11 @@ internal sealed class OrderForm : PosForm
         PosView.Grid(grid, 11, 40);
         grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
         grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
-        grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
-        grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders;
+        grid.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
+        grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+        grid.RowHeightInfoNeeded += (_, e) => e.Height = grid.RowTemplate.Height;
+        grid.CellStyleContentChanged += (_, _) => QueueItemWidths();
+        grid.SizeChanged += (_, _) => QueueItemWidths();
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         Add("Item", 220, 155, "Double-click to view details.");
         Add("Item Code", 95, 75, "Catalog item code");
@@ -215,6 +219,13 @@ internal sealed class OrderForm : PosForm
         {
             if ((uint)e.RowIndex >= (uint)visible.Length) return;
             OrderItem item = visible[e.RowIndex];
+            if (grid.Columns[e.ColumnIndex].Name == UnitsColumn && Units(item) > 0)
+            {
+                e.CellStyle!.BackColor = Color.FromArgb(210, 237, 219);
+                e.CellStyle.ForeColor = Color.DarkGreen;
+                e.CellStyle.SelectionBackColor = Color.DarkGreen;
+                e.CellStyle.SelectionForeColor = Color.White;
+            }
             if ((e.ColumnIndex == 3 && item.Available < 0) || (e.ColumnIndex == 5 && item.OnHand < 0))
             {
                 e.CellStyle!.ForeColor = PosView.Error;
@@ -232,10 +243,48 @@ internal sealed class OrderForm : PosForm
 
         void AddStep(string name, string symbol) => grid.Columns.Add(new DataGridViewButtonColumn
         {
-            FlatStyle = FlatStyle.Flat, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter, BackColor = PosView.Light, ForeColor = PosView.Navy, Padding = new Padding(1), Font = PosView.Text(13, FontStyle.Bold) },
+            FlatStyle = FlatStyle.Flat, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter, BackColor = name == "Increase" ? Color.FromArgb(215, 239, 226) : Color.FromArgb(251, 225, 222),
+                ForeColor = name == "Increase" ? Color.DarkGreen : Color.Maroon, Padding = new Padding(1), Font = PosView.Text(13, FontStyle.Bold) },
             Name = name, HeaderText = "", Text = symbol, ToolTipText = $"{name} order units by one",
             UseColumnTextForButtonValue = true, Width = 40, MinimumWidth = 33,
             AutoSizeMode = DataGridViewAutoSizeColumnMode.None, SortMode = DataGridViewColumnSortMode.NotSortable
+        });
+    }
+
+    private OrderWorksheet? measuredSheet;
+    private Font? measuredFont;
+    private int nameWidth, codeWidth;
+    private bool widthsQueued;
+
+    private void QueueItemWidths()
+    {
+        if (widthsQueued || !grid.IsHandleCreated || grid.IsDisposed) return;
+        widthsQueued = true;
+        grid.BeginInvoke(() =>
+        {
+            widthsQueued = false;
+            if (IsDisposed || worksheet is null) return;
+            var font = grid.DefaultCellStyle.Font ?? grid.Font;
+            if (measuredSheet != worksheet || measuredFont != font)
+            {
+                nameWidth = codeWidth = 0;
+                foreach (var item in worksheet.Items)
+                {
+                    var p = item.Product;
+                    string name = string.IsNullOrEmpty(p.Size) ? p.Description : $"{p.Description} · {p.Size}";
+                    nameWidth = Math.Max(nameWidth, TextRenderer.MeasureText(name, font).Width);
+                    codeWidth = Math.Max(codeWidth, TextRenderer.MeasureText(p.Code, font).Width);
+                }
+                measuredSheet = worksheet;
+                measuredFont = font;
+            }
+            int padding = grid.DefaultCellStyle.Padding.Horizontal + 5;
+            foreach (var (column, content) in new[] { ("Item", nameWidth), ("Item Code", codeWidth) })
+            {
+                var field = grid.Columns[column]!;
+                field.MinimumWidth = Math.Clamp(Math.Max(content + padding,
+                    field.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true)), 2, 65536);
+            }
         });
     }
 
@@ -328,6 +377,8 @@ internal sealed class OrderForm : PosForm
                 : await remote!.OrderWorksheetAsync(Start, End, token);
             if (IsDisposed || version != loadVersion) return;
             worksheet = result;
+            measuredSheet = null;
+            QueueItemWidths();
             savedUnits.Clear();
             foreach (OrderItem row in result.Items) savedUnits.Add(row.Product.Barcode, row.Draft);
             var previous = CurrentDistributor;
