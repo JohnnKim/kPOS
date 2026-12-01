@@ -166,6 +166,18 @@ internal sealed class ItemSelectionForm : PosForm
             using var window = new PosForm { Text = "Current and scheduled promotions", ClientSize = new Size(900, 510) };
             var list = HomeTerminalView.Grid();
             list.AllowUserToResizeRows = list.AllowUserToResizeColumns = false;
+            list.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            list.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            list.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders;
+            list.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            list.DataBindingComplete += (_, _) =>
+            {
+                foreach (DataGridViewColumn column in list.Columns)
+                {
+                    column.FillWeight = column.Name switch { "Item" => 240, "Offer" => 180, "Barcode" => 150, _ => 110 };
+                    column.MinimumWidth = Math.Max(70, column.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true));
+                }
+            };
             var revoke = PosView.Button("Cancel selected promotion");
             void RefreshOffers()
             {

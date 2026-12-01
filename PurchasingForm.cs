@@ -96,6 +96,43 @@ internal sealed class PurchasingForm : PosForm
         var layout = HomeTerminalView.Layout(); HomeTerminalView.Row(layout,PosView.Label(Text,24,FontStyle.Bold));
         HomeTerminalView.Row(layout,receivingOnly ? history : tabs,true); HomeTerminalView.Row(layout,HomeTerminalView.Actions(Action("Refresh",LoadAsync),close)); HomeTerminalView.Row(layout,status); Controls.Add(layout);
         foreach(var grid in new[] { items,orders,lines }) { PosView.Grid(grid,11,36); grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None; }
+        foreach (var grid in new[] { orders, lines })
+        {
+            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders;
+            grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
+            grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            bool queued = false;
+            void QueueFit()
+            {
+                if (queued || !grid.IsHandleCreated || grid.IsDisposed) return;
+                queued = true;
+                grid.BeginInvoke(() =>
+                {
+                    queued = false;
+                    if (grid.IsDisposed) return;
+                    foreach (DataGridViewColumn column in grid.Columns)
+                    {
+                        if (!column.Visible) continue;
+                        int minimum = column.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true);
+                        if (column.Name is "Barcode" or "Created" or "Cost" or "Ordered" or "Received" or "Remaining")
+                        {
+                            foreach (DataGridViewRow row in grid.Rows)
+                            {
+                                var cell = row.Cells[column.Index];
+                                int text = TextRenderer.MeasureText(Convert.ToString(cell.FormattedValue), cell.InheritedStyle.Font).Width;
+                                minimum = Math.Max(minimum, text + cell.InheritedStyle.Padding.Horizontal + 8);
+                            }
+                        }
+                        column.MinimumWidth = Math.Max(minimum, column.Name is "Description" or "Vendor" ? 150 : 60);
+                    }
+                });
+            }
+            grid.DataBindingComplete += (_, _) => QueueFit();
+            grid.FontChanged += (_, _) => QueueFit();
+            grid.SizeChanged += (_, _) => QueueFit();
+        }
         items.VirtualMode = true;
         items.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         foreach (var (name, weight) in new[] { ("Description", 190), ("Vendor code", 82), ("Size", 65),
@@ -159,7 +196,7 @@ internal sealed class PurchasingForm : PosForm
         rendering = true;
         orders.DataSource=visibleOrders.Select(order=>new OrderDisplay(order.Id,order.Number,order.Supplier.Name,order.Created.ToString("yyyy-MM-dd HH:mm"),order.Hidden ? order.Status + " · Hidden" : order.Status,order.Lines.Sum(line=>line.Ordered),order.Lines.Sum(line=>line.Received),order.Cost)).ToArray();
         if(orders.Columns["Id"] is DataGridViewColumn hidden)hidden.Visible=false;
-        foreach(var (name,width) in new[]{("Number",140),("Vendor",180),("Created",180),("Status",130),("Ordered",90),("Received",90),("Cost",110)})if(orders.Columns[name] is DataGridViewColumn column)column.Width=width;
+        foreach(var (name,width) in new[]{("Number",140),("Vendor",180),("Created",180),("Status",130),("Ordered",90),("Received",90),("Cost",110)})if(orders.Columns[name] is DataGridViewColumn column)column.FillWeight=width;
         if(orders.Columns["Cost"] is DataGridViewColumn costColumn){costColumn.HeaderText="Total Cost";costColumn.DefaultCellStyle.Format="C2";costColumn.DefaultCellStyle.NullValue="Not set";}
         selectedOrder=visibleOrders.FirstOrDefault(order=>order.Id==selectedOrder)?.Id??visibleOrders.FirstOrDefault()?.Id;
         if(selectedOrder is Guid saved)foreach(DataGridViewRow row in orders.Rows)if(((OrderDisplay)row.DataBoundItem!).Id==saved)orders.CurrentCell=row.Cells["Number"];
@@ -195,7 +232,7 @@ internal sealed class PurchasingForm : PosForm
         if (hideOrder is not null) hideOrder.Text = CurrentOrder?.Hidden == true ? "Show Order" : "Hide Order";
         string? selected=lines.CurrentRow?.Cells["Barcode"]?.Value as string;int offset=lines.HorizontalScrollingOffset;
         lines.DataSource=CurrentOrder?.Lines.Select(line=>new {line.Product.Barcode,line.Product.Description,line.Product.Size,line.Ordered,line.Received,line.Remaining,Cost=line.UnitCost is decimal cost?Sale.Money(cost):"Not set",line.VendorCode}).ToArray();
-        foreach(var (name,width) in new[]{("Barcode",145),("Description",240),("Size",100),("Ordered",90),("Received",90),("Remaining",100),("Cost",110),("VendorCode",130)})if(lines.Columns[name] is DataGridViewColumn column)column.Width=width;
+        foreach(var (name,width) in new[]{("Barcode",145),("Description",240),("Size",100),("Ordered",90),("Received",90),("Remaining",100),("Cost",110),("VendorCode",130)})if(lines.Columns[name] is DataGridViewColumn column)column.FillWeight=width;
         if(lines.Columns["Cost"] is DataGridViewColumn unitCost)unitCost.HeaderText="Unit Cost";
         if(lines.Columns["VendorCode"] is DataGridViewColumn code)code.HeaderText="Vendor Code";
         if(selected is not null)foreach(DataGridViewRow row in lines.Rows)if((string)row.Cells["Barcode"].Value! == selected)lines.CurrentCell=row.Cells["Description"];
