@@ -12,12 +12,26 @@ internal static class RegisterActionIcons
         Bitmap? image = null;
         button.Paint += (_, e) =>
         {
-            if (image is null) return;
-            int textWidth = TextRenderer.MeasureText(e.Graphics, button.Text, button.Font).Width;
-            int spare = (button.ClientSize.Width - textWidth) / 2;
-            int gap = button.LogicalToDeviceUnits(4);
-            if (spare >= image.Width + 2 * gap)
-                e.Graphics.DrawImageUnscaled(image, spare - gap - image.Width, (button.ClientSize.Height - image.Height) / 2);
+            var area = button.ClientRectangle;
+            area.Inflate(-2, -2);
+            using var background = new SolidBrush(button.BackColor);
+            e.Graphics.FillRectangle(background, area);
+            var flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            int textWidth = TextRenderer.MeasureText(e.Graphics, button.Text, button.Font,
+                Size.Empty, flags).Width;
+            int gap = button.LogicalToDeviceUnits(6);
+            bool showIcon = image is not null && textWidth + image.Width + gap <= area.Width;
+            int groupWidth = textWidth + (showIcon ? image!.Width + gap : 0);
+            int left = area.Left + (area.Width - groupWidth) / 2;
+            if (showIcon)
+            {
+                e.Graphics.DrawImageUnscaled(image!, left, area.Top + (area.Height - image!.Height) / 2);
+                left += image.Width + gap;
+            }
+            TextRenderer.DrawText(e.Graphics, button.Text, button.Font,
+                new Rectangle(left, area.Top, textWidth, area.Height), button.ForeColor, flags);
+            if (button.Focused) ControlPaint.DrawFocusRectangle(e.Graphics, area);
+
         };
         button.HandleCreated += (_, _) => Refresh();
         button.DpiChangedAfterParent += (_, _) => Refresh();
