@@ -99,7 +99,7 @@ internal sealed partial class RegisterForm : PosForm
 
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(8),
+            Dock = DockStyle.Fill, Padding = new Padding(2, 8, 2, 8),
             ColumnCount = 2, RowCount = 4
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
@@ -453,7 +453,7 @@ internal sealed partial class RegisterForm : PosForm
             var tile = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1,
-                BackColor = PosView.Light, Margin = new Padding(2, 0, 2, 0)
+                BackColor = PosView.Light, Margin = new Padding(2, 0, 2, 1)
             };
             tile.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
             tile.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

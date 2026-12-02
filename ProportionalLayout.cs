@@ -85,7 +85,7 @@ internal sealed class ProportionalLayout : IDisposable
             }
             foreach(var (control,size) in fixedLabels.Where(pair=>!pair.Key.IsDisposed))control.Size=new((int)Math.Round(size.Width*scale),(int)Math.Round(size.Height*scale));
             ApplyFonts(root);
-            float cellMinimum = (root.FindForm() is RegisterForm ? 1f : 9.5f) * 96 / root.DeviceDpi;
+            float cellMinimum = 1f * 96 / root.DeviceDpi;
             foreach (var (style, font) in cellFonts)
                 style.Font = FontFor(font.Family, Math.Max(cellMinimum, (float)Math.Round(font.Size * scale, 2)), font.Style);
             foreach(var (grid,size) in grids.Where(pair=>!pair.Key.IsDisposed))
@@ -110,7 +110,7 @@ internal sealed class ProportionalLayout : IDisposable
         if(control is AmountLabel amount)amount.SetViewScale(scale);
         else if(fonts.TryGetValue(control,out var original))
         {
-            float minimum = (root.FindForm() is RegisterForm ? 1f : 9.5f) * 96 / root.DeviceDpi;
+            float minimum = 1f * 96 / root.DeviceDpi;
             var key=(original.Family,Math.Max(minimum,(float)Math.Round(original.Size*scale,2)),original.Style);
             if(!owned.TryGetValue(key,out Font? font)){font=new Font(key.Family,key.Item2,key.Style);owned[key]=font;}
             control.Font=font;

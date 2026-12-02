@@ -14,7 +14,11 @@ internal static class RegisterActionIcons
         {
             var area = button.ClientRectangle;
             area.Inflate(-2, -2);
-            using var background = new SolidBrush(button.BackColor);
+            bool hover = button.Enabled && button.ClientRectangle.Contains(button.PointToClient(Cursor.Position));
+            Color fill = hover ? ((Control.MouseButtons & MouseButtons.Left) != 0 ?
+                button.FlatAppearance.MouseDownBackColor : button.FlatAppearance.MouseOverBackColor) : button.BackColor;
+            if (fill.IsEmpty) fill = button.BackColor;
+            using var background = new SolidBrush(fill);
             e.Graphics.FillRectangle(background, area);
             var flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
             int textWidth = TextRenderer.MeasureText(e.Graphics, button.Text, button.Font,
@@ -30,7 +34,7 @@ internal static class RegisterActionIcons
             }
             TextRenderer.DrawText(e.Graphics, button.Text, button.Font,
                 new Rectangle(left, area.Top, textWidth, area.Height), button.ForeColor, flags);
-            if (button.Focused) ControlPaint.DrawFocusRectangle(e.Graphics, area);
+
 
         };
         button.HandleCreated += (_, _) => Refresh();

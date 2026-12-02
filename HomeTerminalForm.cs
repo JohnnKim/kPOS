@@ -42,6 +42,7 @@ internal sealed class HomeTerminalForm : PosForm
     private readonly System.Windows.Forms.Timer poll = new() { Interval = 15000 };
     private readonly Dictionary<Guid, string> knownStatuses = [];
     private HomeTerminalClient? client;
+    private CancellationTokenSource? connectionAttempt;
     private HomeOrderRequest[]? pending;
     private string? pendingEndpoint;
     private CancellationTokenSource? live;
@@ -78,18 +79,30 @@ internal sealed class HomeTerminalForm : PosForm
         };
         var connect = Button("Connect / Refresh", async () =>
         {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+            connectionAttempt = attempt;
+            int attemptGeneration = connectionGeneration;
+            attempt.CancelAfter(TimeSpan.FromSeconds(15));
             string address = url.Text.Trim();
             var next = new HomeTerminalClient(address, key.Text, fingerprint.Text);
             StoreConnectionInfo verified;
             try
             {
-                verified = await next.ConnectionInfoAsync(closing.Token);
+                verified = await next.ConnectionInfoAsync(attempt.Token);
                 if(verified.Role != "Remote Connection") throw new InvalidOperationException("Use Copy Remote Pairing from Host Terminal for this window.");
                 if(pending is not null && pendingStore is Guid original && original != verified.StoreId) throw new InvalidOperationException("Reconnect to the original store to confirm the unconfirmed order.");
-                verified = await next.HeartbeatAsync(new(connectionId, terminalName.Text.Trim()), closing.Token);
+                verified = await next.HeartbeatAsync(new(connectionId, terminalName.Text.Trim()), attempt.Token);
             }
             catch { next.Dispose(); throw; }
+            finally { if (ReferenceEquals(connectionAttempt, attempt)) connectionAttempt = null; }
+            if (IsDisposed || attemptGeneration != connectionGeneration)
+            {
+                next.Dispose();
+                return;
+            }
+            live?.Cancel();
             client?.Dispose();
+            connectionGeneration++;
             client = next; hostInfo = verified;
             StartLive(next);
             if(connectionFields is not null) connectionFields.Visible = false;
@@ -102,6 +115,7 @@ internal sealed class HomeTerminalForm : PosForm
         var disconnect = PosView.Button("Disconnect", size: 11);
         disconnect.Click += async (_, _) =>
         {
+            connectionAttempt?.Cancel();
             live?.Cancel();
             connectionGeneration++; var leaving = client; client = null; connectedEndpoint = null; SetConnection("Off", PosView.Muted); DisableData(); status.Text = "Disconnected. Connect when you want to check the store again.";
             if(leaving is not null)
@@ -263,7 +277,24 @@ internal sealed class HomeTerminalForm : PosForm
     private static DataGridView CompactGrid()
     {
         var grid = HomeTerminalView.Grid();
+        PosView.Grid(grid, 11, 38);
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
         grid.MinimumSize = new Size(0, 36);
+        grid.DataBindingComplete += (_, _) =>
+        {
+            if (!grid.IsHandleCreated) return;
+            grid.BeginInvoke(() =>
+            {
+                if (grid.IsDisposed) return;
+                foreach (DataGridViewColumn column in grid.Columns)
+                {
+                    if (!column.Visible) continue;
+                    column.MinimumWidth = Math.Max(65, column.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true));
+                    column.FillWeight = column.Name is "Description" or "Product" or "Item" or "Supplier" ? 180 : 100;
+                }
+            });
+        };
         return grid;
     }
 
@@ -432,7 +463,7 @@ internal sealed class HomeTerminalForm : PosForm
         string previousState = connection.Text;
         Color previousColor = connection.ForeColor;
         working = true; if(!quiet) SetConnection("Checking…", Color.DarkGoldenrod);
-        foreach(var button in operationButtons) button.Enabled = false;
+
         try { await action(); if(!IsDisposed && client is not null) SetConnection("Connected", Color.DarkGreen); }
         catch(Exception error) when(error is ArgumentException or InvalidOperationException)
         {
@@ -452,10 +483,10 @@ internal sealed class HomeTerminalForm : PosForm
         finally
         {
             working = false;
-            if(!IsDisposed) foreach(var button in operationButtons) button.Enabled = true;
-            if(livePending && !IsDisposed && client is not null) { livePending=false; await RunAsync(RefreshLiveAsync, quiet: true); }
+
+            if(livePending && !IsDisposed && client is not null) { livePending=false; this.PostIfOpen(() => _ = RunAsync(RefreshLiveAsync, quiet: true)); }
             if(refreshSelectedTab && !IsDisposed && client is not null)
-            { refreshSelectedTab = false; await RunAsync(LoadCurrentAsync); }
+            { refreshSelectedTab = false; this.PostIfOpen(() => _ = RunAsync(LoadCurrentAsync)); }
         }
     }
 
@@ -487,7 +518,7 @@ internal sealed class HomeTerminalForm : PosForm
 
     protected override void Dispose(bool disposing)
     {
-        if(disposing && !disposed) { disposed = true; poll.Dispose(); live?.Cancel(); live?.Dispose(); closing.Cancel(); client?.Dispose(); closing.Dispose(); }
+        if(disposing && !disposed) { disposed = true; connectionAttempt?.Cancel(); poll.Dispose(); live?.Cancel(); live?.Dispose(); closing.Cancel(); client?.Dispose(); closing.Dispose(); }
         base.Dispose(disposing);
     }
     private sealed record ReportChoice(RecordReport Kind, string Name) { public override string ToString() => Name; }

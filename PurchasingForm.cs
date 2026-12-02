@@ -81,7 +81,10 @@ internal sealed class PurchasingForm : PosForm
             HomeTerminalView.Row(history, HomeTerminalView.Actions(showHidden, hideOrder));
             showHidden.CheckedChanged += (_, _) => RenderOrders();
         }
-        HomeTerminalView.Row(history, orders, true); HomeTerminalView.Row(history, lines, true);
+        HomeTerminalView.Row(history, PosView.Label("Purchase orders", 12, FontStyle.Bold));
+        HomeTerminalView.Row(history, orders, true);
+        HomeTerminalView.Row(history, PosView.Label("Items in the selected order", 12, FontStyle.Bold));
+        HomeTerminalView.Row(history, lines, true);
         HomeTerminalView.Row(history, HomeTerminalView.Actions(Action("Receive from image", ReceiveImageAsync, true), Action("Receive Selected Line", ReceiveLineAsync), Action("Receive Remaining", ReceiveAllAsync),
             Action("Cancel Remaining", CancelAsync), Action("Export HTML", () => ExportAsync(false)), Action("Export CSV", () => ExportAsync(true)), Action("Print Preview", PreviewAsync)));
         if (receivingOnly)
@@ -99,6 +102,7 @@ internal sealed class PurchasingForm : PosForm
         foreach (var grid in new[] { orders, lines })
         {
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            grid.MinimumSize = new Size(0, 135);
             grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
             grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders;
             grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
@@ -125,7 +129,7 @@ internal sealed class PurchasingForm : PosForm
                                 minimum = Math.Max(minimum, text + cell.InheritedStyle.Padding.Horizontal + 8);
                             }
                         }
-                        column.MinimumWidth = Math.Max(minimum, column.Name is "Description" or "Vendor" ? 150 : 60);
+                        column.MinimumWidth = Math.Max(minimum, column.Name is "Description" or "Vendor" ? 100 : 45);
                     }
                 });
             }
@@ -168,7 +172,7 @@ internal sealed class PurchasingForm : PosForm
     { var button=PosView.Button(text,primary,11); button.Click+=async(_,_)=>await RunAsync(action); commands.Add(button); return button; }
     private async Task RunAsync(Func<Task> action, bool quiet=false)
     {
-        if(busy||IsDisposed)return; busy=true; backgroundRefresh=quiet; foreach(var button in commands)button.Enabled=false;
+        if(busy||IsDisposed)return; busy=true; backgroundRefresh=quiet;
         try { await action(); }
         catch(Exception error) when(error is not OutOfMemoryException) { if(!IsDisposed)status.Text=error.Message+(pending is null?"":" Retry Unconfirmed uses the same request; do not enter it again."); }
         finally { busy=false; backgroundRefresh=false; if(!IsDisposed)foreach(var button in commands)button.Enabled=lease is not null; if(reloadPending&&!IsDisposed) { reloadPending=false; await RunAsync(LoadAsync,quiet:true); } }

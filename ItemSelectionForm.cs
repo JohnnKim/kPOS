@@ -116,10 +116,14 @@ internal sealed class ItemSelectionForm : PosForm
             matches = products.Where(p => !active.Contains(p.Barcode) &&
                 (field.SelectedIndex switch { 1 => p.Description, 2 => p.Code, _ => p.Barcode })
                     .Contains(q, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (grid.RowCount > matches.Length) grid.Rows.Clear();
             grid.RowCount = matches.Length;
             grid.Invalidate();
         }
-        search.TextChanged += (_, _) => Filter();
+        var searchDelay = new System.Windows.Forms.Timer { Interval = 150 };
+        searchDelay.Tick += (_, _) => { searchDelay.Stop(); Filter(); };
+        Disposed += (_, _) => searchDelay.Dispose();
+        search.TextChanged += (_, _) => { searchDelay.Stop(); searchDelay.Start(); };
         field.SelectedIndexChanged += (_, _) => { search.PlaceholderText = field.SelectedIndex switch { 1 => "Item name", 2 => "Item code", _ => "Scan barcode" }; Filter(); search.Focus(); };
         search.KeyDown += (_, e) =>
         {
@@ -165,6 +169,7 @@ internal sealed class ItemSelectionForm : PosForm
         {
             using var window = new PosForm { Text = "Current and scheduled promotions", ClientSize = new Size(900, 510) };
             var list = HomeTerminalView.Grid();
+            PosView.Grid(list, 11, 38);
             list.AllowUserToResizeRows = list.AllowUserToResizeColumns = false;
             list.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             list.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
@@ -172,12 +177,23 @@ internal sealed class ItemSelectionForm : PosForm
             list.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             list.DataBindingComplete += (_, _) =>
             {
+                if (!list.IsHandleCreated) return;
+                list.BeginInvoke(() =>
+                {
+                if (list.IsDisposed) return;
                 foreach (DataGridViewColumn column in list.Columns)
                 {
                     column.FillWeight = column.Name switch { "Item" => 240, "Offer" => 180, "Barcode" => 150, _ => 110 };
                     column.MinimumWidth = Math.Max(70, column.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true));
                 }
+                });
             };
+            list.HandleCreated += (_, _) => list.BeginInvoke(() =>
+            {
+                if (list.IsDisposed) return;
+                foreach (DataGridViewColumn column in list.Columns)
+                    column.FillWeight = column.Name switch { "Item" => 240, "Offer" => 180, "Barcode" => 150, _ => 110 };
+            });
             var revoke = PosView.Button("Cancel selected promotion");
             void RefreshOffers()
             {

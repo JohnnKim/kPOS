@@ -39,7 +39,9 @@ public sealed class ProductScrollingTests
         Application.DoEvents();
         Assert.AreEqual(0, grid.RowCount);
         CollectionAssert.AreEqual(widths, grid.Columns.Cast<DataGridViewColumn>().Select(c => c.Width).ToArray());
+        int rowHeight = grid.RowTemplate.Height;
         search.Text = "Product 249";
+        Assert.AreEqual(rowHeight, grid.Rows[0].Height);
         Assert.AreEqual(100, grid.RowCount);
         Assert.AreEqual(0, grid.FirstDisplayedScrollingRowIndex);
         Assert.AreEqual(products[^1].Description, grid[description.Index, 99].Value);

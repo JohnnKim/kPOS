@@ -41,7 +41,8 @@ internal static class PosView
             MinimumSize = new Size(0, 42), Cursor = Cursors.Hand
         };
         button.FlatAppearance.BorderColor = primary ? Blue : Line;
-        button.FlatAppearance.MouseOverBackColor = primary ? Navy : Canvas;
+        button.FlatAppearance.MouseOverBackColor = primary ? Navy : Color.FromArgb(215, 235, 235);
+        button.FlatAppearance.MouseDownBackColor = primary ? Ink : Color.FromArgb(190, 220, 220);
         button.EnabledChanged += (_, _) =>
         {
             button.BackColor = button.Enabled ? (primary ? Blue : Color.White) : Canvas;

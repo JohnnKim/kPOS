@@ -200,6 +200,8 @@ internal sealed class ProductListForm : PosForm
         Controls.Add(layout);
 
         PosView.Grid(grid, 11, 38);
+        grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+        grid.RowHeightInfoNeeded += (_, e) => e.Height = grid.RowTemplate.Height;
         foreach(var (name, caption, width) in new[] { ("Barcode", "Barcode", 147), ("Brand", "Brand", 195),
             ("Description", "Description", 220), ("Size", "Size", 95), ("Price", "Price", 100),
             ("OnHand", "Qty", 70), ("Supplier", "Vendor", 155) })

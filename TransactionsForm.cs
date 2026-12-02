@@ -21,7 +21,7 @@ internal sealed class TransactionsForm : PosForm
         var preview = PosView.Button("&View Receipt · Enter", size: 11);
         var print = PosView.Button("&Print Selected · Ctrl+P", true, 11);
         var close = PosView.Button("Close", size: 11); close.DialogResult = DialogResult.Cancel;
-        PosView.Grid(grid, 11, 38); grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+        PosView.Grid(grid, 11, 38); grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         grid.MultiSelect = true; grid.AccessibleName = "Day's transactions";
         var layout = HomeTerminalView.Layout();
         HomeTerminalView.Row(layout, HomeTerminalView.Actions(PosView.Label("Business date", 11), date, refresh));
@@ -70,7 +70,9 @@ internal sealed class TransactionsForm : PosForm
                     column.DisplayIndex = Array.IndexOf(visible, name);
                     if(name == "Total") column.DefaultCellStyle.Format = "C2";
                     column.SortMode = DataGridViewColumnSortMode.NotSortable;
-                    column.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
+                    column.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+                    column.FillWeight = name == "Sale ID" ? 240 : 100;
+                    column.MinimumWidth = Math.Max(65, column.GetPreferredWidth(DataGridViewAutoSizeColumnMode.ColumnHeader, true));
 
                 }
                 status.Text = $"{rows.Rows.Count:N0} transactions · Ctrl/Shift selects multiple receipts";

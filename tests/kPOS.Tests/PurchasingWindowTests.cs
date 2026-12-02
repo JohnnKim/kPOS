@@ -40,6 +40,30 @@ public sealed class PurchasingWindowTests
     }
 
     [TestMethod]
+    public void CurrentPromotionsOpensAndFillsItsTable()
+    {
+        using var data = new RegisterData(":memory:");
+        var day = data.CurrentBusinessDate();
+        data.SetPromotion([data.ListProducts()[0].Barcode], day, day, false, 10);
+        using var window = new ItemSelectionForm(data, false) { Opacity = 0, ShowInTaskbar = false };
+        window.Show();
+        Application.DoEvents();
+        bool inspected = false;
+        using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        timer.Tick += (_, _) =>
+        {
+            var dialog = Application.OpenForms.Cast<Form>().FirstOrDefault(f => f.Text == "Current and scheduled promotions");
+            if (dialog is null) return;
+            var table = Controls(dialog).OfType<DataGridView>().Single();
+            inspected = table.Rows.Count == 1 && table.AutoSizeColumnsMode == DataGridViewAutoSizeColumnsMode.Fill;
+            dialog.Close();
+        };
+        timer.Start();
+        Controls(window).OfType<Button>().Single(b => b.Text == "Current promotions").PerformClick();
+        Assert.IsTrue(inspected);
+    }
+
+    [TestMethod]
     public void ReceivingHidesAndRestoresOrdersWithoutChangingTheirLines()
     {
         using var data = new RegisterData(":memory:");

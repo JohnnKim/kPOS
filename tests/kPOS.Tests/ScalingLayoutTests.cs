@@ -37,7 +37,7 @@ public sealed class ScalingLayoutTests
         (double TicketWidth,double TicketTop,double Font) Measure()
         {
             var viewport=window.Controls.OfType<Panel>().Single();var canvas=viewport.Controls.OfType<Panel>().Single();
-            Assert.AreEqual(canvas.Height * 16.0 / 9, (double)canvas.Width, 1.5);
+            Assert.AreEqual(viewport.ClientSize.Width, canvas.Width, "The register must use the available width.");
             Assert.IsLessThanOrEqualTo(1, Math.Abs(2*canvas.Left + canvas.Width - viewport.ClientSize.Width));
             var keys=(Panel)typeof(RegisterForm).GetField("registerKeyPanel",BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
             var totals=((TableLayoutPanel)keys.Parent!).GetControlFromPosition(0,0)!;

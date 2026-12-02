@@ -238,13 +238,14 @@ internal class PosForm : Form
                 return;
             }
             double fit=Math.Min((double)Math.Max(1,viewport.Width)/minimumCanvas.Width,(double)Math.Max(1,viewport.Height)/minimumCanvas.Height);
-            double smallest=this is RegisterForm ? 0 : .85;
+            double smallest = .25;
             viewport.AutoScroll=ScrollWholeWindow&&fit<smallest;
             // The register always scales to fit. Dialogs can scroll below their readable minimum.
-            double factor=ScrollWholeWindow?Math.Max(smallest,fit):Math.Max(.25,fit);
+            double factor = Math.Max(smallest, fit);
 
             proportional.Apply(factor);
-            canvas.Size = new Size((int)Math.Round(minimumCanvas.Width * factor), (int)Math.Round(minimumCanvas.Height * factor));
+            canvas.Size = new Size(this is RegisterForm ? viewport.ClientSize.Width : (int)Math.Round(minimumCanvas.Width * factor),
+                (int)Math.Round(minimumCanvas.Height * factor));
             var offset = viewport.AutoScrollPosition;
             canvas.Location = new Point(canvas.Width <= viewport.ClientSize.Width ? (viewport.ClientSize.Width - canvas.Width) / 2 : offset.X,
                 canvas.Height <= viewport.ClientSize.Height ? (viewport.ClientSize.Height - canvas.Height) / 2 : offset.Y);
