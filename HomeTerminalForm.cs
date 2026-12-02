@@ -38,6 +38,7 @@ internal sealed class HomeTerminalForm : PosForm
     private readonly Button submit = PosView.Button("Request Order", primary: true, size: 11);
     private readonly List<(HomeStock Stock, HomeOrderRequest Request)> basket = [];
     private readonly List<Button> operationButtons = [];
+    private readonly Queue<Func<Task>> pendingCommands = new();
     private readonly CancellationTokenSource closing = new();
     private readonly System.Windows.Forms.Timer poll = new() { Interval = 15000 };
     private readonly Dictionary<Guid, string> knownStatuses = [];
@@ -115,6 +116,7 @@ internal sealed class HomeTerminalForm : PosForm
         var disconnect = PosView.Button("Disconnect", size: 11);
         disconnect.Click += async (_, _) =>
         {
+            pendingCommands.Clear();
             connectionAttempt?.Cancel();
             live?.Cancel();
             connectionGeneration++; var leaving = client; client = null; connectedEndpoint = null; SetConnection("Off", PosView.Muted); DisableData(); status.Text = "Disconnected. Connect when you want to check the store again.";
@@ -273,7 +275,7 @@ internal sealed class HomeTerminalForm : PosForm
     }
 
     private Button Button(string text, Func<Task> action, bool primary = false)
-    { var button = PosView.Button(text, primary, 11); button.Click += async (_, _) => await RunAsync(action); operationButtons.Add(button); return button; }
+    { var button = PosView.Button(text, primary, 11); button.Click += async (_, _) => await RunCommandAsync(action); operationButtons.Add(button); return button; }
     private static DataGridView CompactGrid()
     {
         var grid = HomeTerminalView.Grid();
@@ -456,6 +458,16 @@ internal sealed class HomeTerminalForm : PosForm
         if(sound.Checked) System.Media.SystemSounds.Asterisk.Play();
     }
 
+    private Task RunCommandAsync(Func<Task> action)
+    {
+        if (working)
+        {
+            if (!pendingCommands.Contains(action)) pendingCommands.Enqueue(action);
+            return Task.CompletedTask;
+        }
+        return RunAsync(action);
+    }
+
     private async Task RunAsync(Func<Task> action, bool quiet = false)
     {
         if(working) return;
@@ -483,6 +495,8 @@ internal sealed class HomeTerminalForm : PosForm
         finally
         {
             working = false;
+            if (!IsDisposed && pendingCommands.TryDequeue(out var command))
+                this.PostIfOpen(() => _ = RunCommandAsync(command));
 
             if(livePending && !IsDisposed && client is not null) { livePending=false; this.PostIfOpen(() => _ = RunAsync(RefreshLiveAsync, quiet: true)); }
             if(refreshSelectedTab && !IsDisposed && client is not null)
