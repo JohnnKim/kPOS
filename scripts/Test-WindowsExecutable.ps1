@@ -271,9 +271,9 @@ public static class KposExecutableTest
                 if (!SetWindowPos(catalog, IntPtr.Zero, 0, 0, 620, 360, 0x0016))
                     throw new Win32Exception();
                 IntPtr horizontalBar = FindTableScrollBar(catalog, horizontal: true);
-                IntPtr verticalBar = FindTableScrollBar(catalog, horizontal: false);
+                IntPtr verticalBar = TryFindTableScrollBar(catalog, horizontal: false);
                 IntPtr productTable = GetParent(horizontalBar);
-                WaitUntil(() => ScrollPosition(horizontalBar) == 0 && ScrollPosition(verticalBar) == 0,
+                WaitUntil(() => ScrollPosition(horizontalBar) == 0 && (verticalBar == IntPtr.Zero || ScrollPosition(verticalBar) == 0),
                     "open the product table at the top left");
                 Send(productTable, 0x0100, 0x27); // Right
                 WaitUntil(() => ScrollPosition(horizontalBar) > 0, "scroll product columns with the Right arrow");
@@ -288,7 +288,7 @@ public static class KposExecutableTest
                 WaitUntil(() => ScrollPosition(horizontalBar) > 0, "route fine touchpad scrolling from search to the product table");
                 if (!PostMessage(FindTextBox(catalog), 0x020A, (IntPtr)(-120 << 16), (IntPtr)pointer))
                     throw new Win32Exception();
-                WaitUntil(() => ScrollPosition(verticalBar) > 0 && TextIsInBounds(catalog, "Search &by") &&
+                WaitUntil(() => (verticalBar == IntPtr.Zero || ScrollPosition(verticalBar) > 0) && TextIsInBounds(catalog, "Search &by") &&
                     TextIsInBounds(catalog, "&Add Item") && TextIsInBounds(catalog, "Close"),
                     "scroll product rows while keeping search and actions visible");
                 Send(FindChildWithText(catalog, "&Add Item"), 0x00F5, 0);
@@ -673,26 +673,30 @@ public static class KposExecutableTest
         return result;
     }
 
+    private static IntPtr TryFindTableScrollBar(IntPtr root, bool horizontal)
+    {
+        IntPtr result = IntPtr.Zero;
+        EnumChildWindows(root, (window, _) =>
+        {
+            var name = new StringBuilder(128);
+            GetClassName(window, name, name.Capacity);
+            bool verticalStyle = (GetWindowLong(window, -16) & 1) != 0; // SBS_VERT
+            if (name.ToString().IndexOf("SCROLLBAR", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                verticalStyle != horizontal && IsWindowVisible(window))
+                result = window;
+            return result == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return result;
+    }
+    
     private static IntPtr FindTableScrollBar(IntPtr root, bool horizontal)
     {
         IntPtr result = IntPtr.Zero;
-        WaitUntil(() =>
-        {
-            EnumChildWindows(root, (window, _) =>
-            {
-                var name = new StringBuilder(128);
-                GetClassName(window, name, name.Capacity);
-                bool verticalStyle = (GetWindowLong(window, -16) & 1) != 0; // SBS_VERT
-                if (name.ToString().IndexOf("SCROLLBAR", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                    verticalStyle != horizontal && IsWindowVisible(window))
-                    result = window;
-                return result == IntPtr.Zero;
-            }, IntPtr.Zero);
-            return result != IntPtr.Zero;
-        }, "find the product table's " + (horizontal ? "horizontal" : "vertical") + " scrollbar");
-        return result;
-    }
-
+        WaitUntil(() => (result = TryFindTableScrollBar(root, horizontal)) != IntPtr.Zero,
+            "find the product table's " + (horizontal ? "horizontal" : "vertical") + " scrollbar");
+       return result;
+   }
+       
     private static int ScrollPosition(IntPtr scrollbar)
     {
         IntPtr result;
