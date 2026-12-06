@@ -1,10 +1,8 @@
 # Remote Connection and client options
 
-Preview.31 · November 19, 2026
+## Store and remote roles
 
-## Implemented in this preview
-
-**Host Terminal** runs at the store. **Remote Connection** runs at home/office and connects to that store for current business-day totals, cash/card totals, sale/refund counts, and inventory. **Store Terminal (LAN)** is the separate shared-checkout window for additional store tills; see [Store-Terminals.md](Store-Terminals.md). Stock uses the same counts, deliveries, case conversions, sales and returns as the register. Items without a starting count display **Not counted**. Search results are paginated at 100 items, with table scrolling.
+**Host Terminal** runs at the store. **Remote Connection** runs at home/office and connects to that store for current business-day totals, cash/card totals, sale/refund counts, and inventory. **Store Terminal (LAN)** uses LAN Connect and the main register window for additional store tills; see [Store-Terminals.md](Store-Terminals.md). Stock uses the same counts, deliveries, case conversions, sales and returns as the register. Items without a starting count display **Not counted**. Search results are paginated at 100 items, with table scrolling.
 
 Availability adds out-of-stock, low-stock and uncounted filters. Catalog shows scrollable product, pack, pricing, brand, department, supplier and purchase-cost fields; Item Details includes supplier contacts, counts/deliveries, price history and recent item sales. Unentered metadata stays blank or **Not set**. Records adds **Sales by terminal** alongside existing reports. **Suppliers** shows contact/account details. **Store Status** checks the host, request latency and named connections. Active means a heartbeat/request was seen within 45 seconds; Idle means it has been longer.
 

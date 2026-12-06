@@ -1,4 +1,4 @@
-# Register controls and hardware testing — preview.31
+# Register controls and hardware testing
 
 The register and LAN till show the current date, a live 24-hour clock, and numbered sale lines with a separate Size column. The main register keeps Legal Date separate from today's date.
 

@@ -1,4 +1,4 @@
-# Store terminals · preview.31
+# Store terminals
 
 | Window | Where it runs | Purpose |
 | --- | --- | --- |
