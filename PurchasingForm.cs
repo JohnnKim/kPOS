@@ -46,6 +46,7 @@ internal sealed class PurchasingForm : PosForm
     private readonly string recoveryPath;
     private FileStream? lease;
     private PurchasingPending? pending;
+    private readonly string? recoveryError;
     private bool busy, reloadPending, disposed, backgroundRefresh;
     private Guid? selectedOrder;
     private string selectedBarcode = "";
@@ -60,8 +61,24 @@ internal sealed class PurchasingForm : PosForm
         StartPosition = FormStartPosition.CenterParent;
         recoveryPath = recoveryFile ?? DefaultRecoveryPath(source.StoreId);
         string root = Path.GetDirectoryName(Path.GetFullPath(recoveryPath))!;
-        try { Directory.CreateDirectory(root); lease = new FileStream(recoveryPath+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None); pending = TerminalRecovery.Read<PurchasingPending>(recoveryPath); }
-        catch(Exception error) when(error is IOException or UnauthorizedAccessException or JsonException) { status.Text = "Purchasing is already open or its recovery file cannot be read. " + error.Message; }
+        try
+        {
+            Directory.CreateDirectory(root);
+            lease = new FileStream(recoveryPath + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            pending = TerminalRecovery.Read<PurchasingPending>(recoveryPath);
+            if (pending is not null && (pending.Place is null) == (pending.Receive is null))
+                throw new InvalidDataException("The recovery record must contain exactly one purchasing operation.");
+            if (pending?.Place is PlacePurchaseRequest place &&
+                (place.Id == Guid.Empty || place.Number is null || place.Notes is null || place.Lines is null) ||
+                pending?.Receive is ReceivePurchaseRequest receive &&
+                (receive.Id == Guid.Empty || receive.OrderId == Guid.Empty || receive.Lines is null))
+                throw new InvalidDataException("The purchasing recovery request is incomplete.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            recoveryError = "Purchasing is disabled. Close any other purchasing window. If recovery cannot be read, keep the file for recovery and reopen after it is repaired. " + error.Message;
+            status.Text = recoveryError;
+        }
         var tabs = new TabControl { Dock = DockStyle.Fill };
         period.Items.AddRange(["Last 7 days", "Last 30 days"]);
         period.SelectedIndex = 0;
@@ -169,13 +186,15 @@ internal sealed class PurchasingForm : PosForm
         FormClosing+=(_,e)=> { if(busy&&!backgroundRefresh) { e.Cancel=true; status.Text="Wait for the current request to finish."; } };
     }
     private Button Action(string text,Func<Task> action,bool primary=false)
-    { var button=PosView.Button(text,primary,11); button.Click+=async(_,_)=>await RunAsync(action); commands.Add(button); return button; }
+    { var button=PosView.Button(text,primary,11); button.Click+=async(_,_)=>await RunAsync(action); button.Enabled = recoveryError is null && lease is not null; commands.Add(button); return button; }
     private async Task RunAsync(Func<Task> action, bool quiet=false)
     {
-        if(busy||IsDisposed)return; busy=true; backgroundRefresh=quiet;
+        if(busy||IsDisposed)return;
+        if(recoveryError is not null) { status.Text=recoveryError; return; }
+        busy=true; backgroundRefresh=quiet;
         try { await action(); }
         catch(Exception error) when(error is not OutOfMemoryException) { if(!IsDisposed)status.Text=error.Message+(pending is null?"":" Retry Unconfirmed uses the same request; do not enter it again."); }
-        finally { busy=false; backgroundRefresh=false; if(!IsDisposed)foreach(var button in commands)button.Enabled=lease is not null; if(reloadPending&&!IsDisposed) { reloadPending=false; await RunAsync(LoadAsync,quiet:true); } }
+        finally { busy=false; backgroundRefresh=false; if(!IsDisposed)foreach(var button in commands)button.Enabled=lease is not null && recoveryError is null; if(reloadPending&&!IsDisposed) { reloadPending=false; await RunAsync(LoadAsync,quiet:true); } }
     }
     private void RequestReload() { if(busy)reloadPending=true; else _=RunAsync(LoadAsync,quiet:true); }
     private async Task LoadAsync()
@@ -210,6 +229,7 @@ internal sealed class PurchasingForm : PosForm
 
     private async Task ToggleHiddenAsync()
     {
+        CheckPending();
         if (CurrentOrder is not SavedPurchaseOrder order || source.Hide is null) return;
         await source.Hide(new(order.Id, !order.Hidden));
         await LoadAsync();
@@ -264,6 +284,7 @@ internal sealed class PurchasingForm : PosForm
     }
     private async Task RetryAsync()
     {
+        CheckRecovery();
         if(pending is null){status.Text="No unconfirmed operation.";return;}
         TerminalRecovery.Write(recoveryPath,pending);
         try
@@ -347,7 +368,12 @@ internal sealed class PurchasingForm : PosForm
     private Task ExportAsync(bool csv)
     { var order=ExportOrder(); using var picker=new SaveFileDialog { Filter=csv?"CSV (*.csv)|*.csv":"HTML (*.html)|*.html",FileName=order.Number+(csv?".csv":".html") }; if(picker.ShowDialog(this)==DialogResult.OK)PurchaseOrderOutput.Write(picker.FileName,order,csv?OrderFileType.Csv:OrderFileType.Printable);return Task.CompletedTask; }
     private Task PreviewAsync() { using var preview=PurchaseOrderPrinting.Preview(ExportOrder());preview.ShowDialog(this);return Task.CompletedTask; }
-    private void CheckPending() { if(lease is null)throw new InvalidOperationException("Close the other purchasing window first.");if(pending is not null)throw new InvalidOperationException("Retry the unconfirmed operation first."); }
+    private void CheckRecovery()
+    {
+        if (recoveryError is not null) throw new InvalidOperationException(recoveryError);
+        if (lease is null) throw new InvalidOperationException("Close the other purchasing window first.");
+    }
+    private void CheckPending() { CheckRecovery();if(pending is not null)throw new InvalidOperationException("Retry the unconfirmed operation first."); }
     protected override void Dispose(bool disposing) { if(disposing&&!disposed){disposed=true;closing.Cancel();closing.Dispose();lease?.Dispose();}base.Dispose(disposing); }
     private sealed record VendorOption(long Id,string Name) { public override string ToString()=>Name; }
     private sealed record OrderDisplay(Guid Id,string Number,string Vendor,string Created,string Status,long Ordered,long Received,decimal? Cost);
