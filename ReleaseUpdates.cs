@@ -135,7 +135,7 @@ internal static class ReleaseUpdates
                 throw new InvalidDataException("The downloaded file did not match the release checksum.");
 
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, destination);
+            File.Move(temporary, destination, overwrite: true);
             return destination;
         }
         finally
