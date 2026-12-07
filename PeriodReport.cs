@@ -52,8 +52,8 @@ internal sealed partial class RegisterData
         using (var reader = groups.ExecuteReader())
             while (reader.Read()) lines.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2),
                 reader.IsDBNull(3) ? null : reader.GetInt64(3)));
-        using var totals = Command("""
-            SELECT count(*), coalesce(sum(subtotal_cents-discount_cents-lottery_cents),0), coalesce(sum(lottery_cents),0),
+        using var totals = Command($$"""
+            SELECT count(CASE WHEN {{HasSoldItems}} THEN 1 END), coalesce(sum(subtotal_cents-discount_cents-lottery_cents),0), coalesce(sum(lottery_cents),0),
                 coalesce(sum(tax_cents),0), coalesce(sum(total_cents),0),
                 coalesce(sum(CASE WHEN tender='Cash' THEN total_cents END),0),
                 coalesce(sum(CASE WHEN tender='Card' THEN total_cents END),0),

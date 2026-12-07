@@ -16,7 +16,7 @@ internal sealed class InvoiceReviewForm : PosForm
         var heading = PosView.Label("", 16, FontStyle.Bold);
         var original = new TextBox { ReadOnly = true, Multiline = true, Height = 62, Dock = DockStyle.Fill };
         var product = new ComboBox { Width = 550, DropDownStyle = ComboBoxStyle.DropDownList,
-            AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
+            AutoCompleteSource = AutoCompleteSource.ListItems, AutoCompleteMode = AutoCompleteMode.SuggestAppend };
         foreach (var line in available)
             product.Items.Add($"{line.Product.Description}  •  {line.Product.Barcode}  {line.VendorCode}");
         var units = new TextBox { Width = 145 };
@@ -29,6 +29,7 @@ internal sealed class InvoiceReviewForm : PosForm
         CancelButton = cancel;
         int index = 0;
         decimal? scannedCost = null;
+        bool costNeedsReview = false;
         void ShowMatch()
         {
             if (product.SelectedIndex < 0)
@@ -40,7 +41,8 @@ internal sealed class InvoiceReviewForm : PosForm
             var line = available[product.SelectedIndex];
             long remaining = line.Remaining - (confirmed.GetValueOrDefault(line.Product.Barcode)?.Units ?? 0);
             hint.Text = $"{remaining} selling units outstanding. Order unit cost: {line.UnitCost?.ToString("C2") ?? "N/A"}.";
-            cost.Text = (scannedCost ?? line.UnitCost)?.ToString("0.00");
+            cost.Text = (costNeedsReview ? null : scannedCost ?? line.UnitCost)?.ToString("0.00");
+            if (costNeedsReview) hint.Text += " Invoice cost could not be read. Enter it manually or skip this line.";
         }
         void LoadLine()
         {
@@ -48,6 +50,7 @@ internal sealed class InvoiceReviewForm : PosForm
             original.Text = rows[index];
             var parsed = ParseLine(rows[index], available);
             scannedCost = parsed.Cost;
+            costNeedsReview = parsed.CostNeedsReview;
             product.SelectedIndex = parsed.Item;
             units.Text = parsed.Units?.ToString();
             ShowMatch();
@@ -69,6 +72,8 @@ internal sealed class InvoiceReviewForm : PosForm
             long already = previous?.Units ?? 0;
             if (!long.TryParse(units.Text, out long count) || count <= 0 || count > line.Remaining - already)
             { hint.Text = $"Enter between 1 and {line.Remaining - already} selling units for this item."; return; }
+            if (costNeedsReview && string.IsNullOrWhiteSpace(cost.Text))
+            { hint.Text = "Enter the invoice unit cost manually, or skip this line."; return; }
             decimal? price = null;
             if (!string.IsNullOrWhiteSpace(cost.Text))
             {
@@ -93,7 +98,7 @@ internal sealed class InvoiceReviewForm : PosForm
         LoadLine();
     }
 
-    internal static (int Item, long? Units, decimal? Cost) ParseLine(string text, PurchaseLine[] lines)
+    internal static (int Item, long? Units, decimal? Cost, bool CostNeedsReview) ParseLine(string text, PurchaseLine[] lines)
     {
         var tokens = Regex.Matches(text, @"[\p{L}\p{N}-]+").Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var matches = Enumerable.Range(0, lines.Length).Where(i => tokens.Contains(lines[i].Product.Barcode)
@@ -101,13 +106,21 @@ internal sealed class InvoiceReviewForm : PosForm
         if (matches.Length == 0)
             matches = Enumerable.Range(0, lines.Length).Where(i => lines[i].Product.Description.Length > 0 &&
                 text.Contains(lines[i].Product.Description, StringComparison.OrdinalIgnoreCase)).ToArray();
-        var quantity = Regex.Match(text, @"\b(?:qty|units)\s*[:=]?\s*(\d+)\b", RegexOptions.IgnoreCase);
-        var price = Regex.Match(text, @"\b(?:unit\s*(?:price|cost)|each|ea)\s*[:=]?\s*\$?\s*(\d+(?:\.\d{1,2})?)\b", RegexOptions.IgnoreCase);
+        // Capture the entire token first: a word boundary can accept only the prefix of
+        // 1,000 or 12.345. Validate grouping and precision before accepting a value.
+        var quantity = Regex.Match(text, @"\b(?:qty|units)\s*[:=]?\s*(\S+)", RegexOptions.IgnoreCase);
+        var price = Regex.Match(text, @"\b(?:unit\s*(?:price|cost)|each|ea)\s*[:=]?\s*\$?\s*(\S+)", RegexOptions.IgnoreCase);
         // Common invoice suffix: quantity, unit price, and optional extended amount.
-        var suffix = Regex.Match(text, @"\s(\d{1,6})\s+\$?(\d+\.\d{2})(?:\s+\$?\d+\.\d{2})?\s*$");
+        var suffix = Regex.Match(text, @"(?:^|\s)([0-9.,+-]+)\s+\$?([0-9.,+-]*\.[0-9.,+-]+)(?:\s+\$?[0-9.,+-]+)?\s*$");
         string qty = quantity.Success ? quantity.Groups[1].Value : suffix.Groups[1].Value;
         string each = price.Success ? price.Groups[1].Value : suffix.Groups[2].Value;
-        return (matches.Length == 1 ? matches[0] : -1, long.TryParse(qty, out long n) ? n : null,
-            decimal.TryParse(each, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value) ? value : null);
+        const string integer = @"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)";
+        long? units = Regex.IsMatch(qty, @"\A" + integer + @"\z") &&
+            long.TryParse(qty.Replace(",", ""), NumberStyles.None, CultureInfo.InvariantCulture, out long n) ? n : null;
+        decimal? cost = Regex.IsMatch(each, @"\A" + integer + @"(?:\.[0-9]{1,2})?\z") &&
+            decimal.TryParse(each, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands,
+                CultureInfo.InvariantCulture, out decimal value) ? value : null;
+        return (matches.Length == 1 ? matches[0] : -1, units, cost,
+            (price.Success || suffix.Success) && cost is null);
     }
 }
