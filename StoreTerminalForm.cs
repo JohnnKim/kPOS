@@ -41,6 +41,7 @@ internal sealed class StoreTerminalForm : PosForm
     private SaleLine[] lastLines = [];
     private Sale sale = new();
     private Guid saleId = Guid.NewGuid();
+    private Guid? ticketStoreId;
     private string connectedUrl = "";
     private CancellationTokenSource? live;
     private bool livePending;
@@ -78,7 +79,7 @@ internal sealed class StoreTerminalForm : PosForm
             url.Text = profile.Address ?? "";
             TerminalRecovery.Write(this.profilePath, profile);
             if(pending is not null)
-            { Active = true; sale = Sale.FromLines(pending.Quote.Lines, pending.Quote.TaxExempt); saleId = pending.Quote.SaleId; url.Text = pending.StoreUrl; feedback.Text = "Unconfirmed checkout restored. Connect to the original store, then Retry Confirmation. Do not take payment again."; }
+            { Active = true; sale = Sale.FromLines(pending.Quote.Lines, pending.Quote.TaxExempt); saleId = pending.Quote.SaleId; ticketStoreId = pending.StoreId; url.Text = pending.StoreUrl; feedback.Text = "Unconfirmed checkout restored. Connect to the original store, then Retry Confirmation. Do not take payment again."; }
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         { Active = true; profileFailed = true; feedback.Text = "This terminal is already open or its recovery files cannot be read. " + error.Message; }
@@ -166,17 +167,28 @@ internal sealed class StoreTerminalForm : PosForm
         {
             var connected = await next.ConnectionInfoAsync(closing.Token);
             if(connected.Role != "Store Terminal" || !connected.StoreCheckoutEnabled) throw new InvalidOperationException("Use Copy Store Pairing from Host Terminal with Allow Store Checkout enabled.");
-            if(pending is not null && pending.StoreId != connected.StoreId) throw new InvalidOperationException("This checkout belongs to a different store. Reconnect to its original Host Terminal.");
+            CheckTicketStore(connected.StoreId);
             connected = await next.HeartbeatAsync(new(profile.Id, terminalName.Text.Trim()), closing.Token);
+            CheckTicketStore(connected.StoreId);
             var updated = profile with { Name = terminalName.Text.Trim(), UseLan = true, Address = new Uri(address).AbsoluteUri };
             TerminalRecovery.Write(profilePath, updated);
             profile = updated;
             client?.Dispose(); client = next;
             StartLive(next); next = null!; info = connected; connectedUrl = updated.Address;
+            ticketStoreId = connected.StoreId;
             Active = true;
             feedback.Text = pending is null ? "Connected. Ready to scan." : "Connected. Retry Confirmation without taking payment again.";
         }
         finally { next?.Dispose(); }
+    }
+
+    private void CheckTicketStore(Guid storeId)
+    {
+        // A disconnected unpaid ticket has no payment recovery file, but still
+        // belongs to the store whose catalog supplied its items.
+        if ((pending is not null || sale.Lines.Count > 0) &&
+            (pending?.StoreId ?? ticketStoreId) != storeId)
+            throw new InvalidOperationException("This sale belongs to a different store. Reconnect to its original Host Terminal to finish or void it.");
     }
 
     private void StartLive(HomeTerminalClient source)
@@ -193,8 +205,9 @@ internal sealed class StoreTerminalForm : PosForm
         var source = client!;
         var current = await source.HeartbeatAsync(new(profile!.Id, profile.Name), closing.Token);
         if(IsDisposed || !ReferenceEquals(source, client)) return;
+        CheckTicketStore(current.StoreId);
         info = current;
-        if(pending is not null && pending.StoreId != info.StoreId) throw new InvalidOperationException("Reconnect to the original store to confirm this checkout.");
+        ticketStoreId = current.StoreId;
     }
 
     private async Task DrainScansAsync()

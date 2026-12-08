@@ -145,6 +145,64 @@ public sealed class StoreTerminalWindowTests
         using var data = new RegisterData(":memory:"); using var host = new HomeHostForm(data); using var connection = new HomeTerminalForm();
         Assert.AreEqual("kPOS — Host Terminal", host.Text); Assert.AreEqual("kPOS — Remote Connection", connection.Text);
     }
+    [TestMethod]
+    public void UnpaidTicketCanReconnectOnlyToItsOriginalStore()
+    {
+        string root = Directory.CreateTempSubdirectory("kpos-store-identity-").FullName;
+        using var first = new StoreCheckoutTests.Fixture();
+        using var second = new StoreCheckoutTests.Fixture();
+        var hostA = Task.Run(() => HomeTerminalHost.StartAsync(first.Path, IPAddress.Loopback, StoreCheckoutTests.Port(), checkoutEnabled: true)).GetAwaiter().GetResult();
+        var hostB = Task.Run(() => HomeTerminalHost.StartAsync(second.Path, IPAddress.Loopback, StoreCheckoutTests.Port(), checkoutEnabled: true)).GetAwaiter().GetResult();
+        try
+        {
+            using var register = new RegisterForm(first.Data, new RegisterFolders(root)) { Opacity = 0, ShowInTaskbar = false };
+            var terminal = register.ConfigureLan(Path.Combine(root, "station.json"), station: true);
+            terminal.ConfirmClose = () => true;
+            Exception? failure = null;
+            Task Invoke(string name) => (Task)typeof(StoreTerminalForm).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(terminal, null)!;
+            void Pair(HomeTerminalHost host)
+            {
+                foreach (var pair in new[] { ("Store address", host.Url), ("Certificate SHA256", host.Fingerprint), ("Store checkout key", host.StoreToken) })
+                    Descendants(terminal).OfType<TextBox>().Single(box => box.AccessibleName == pair.Item1).Text = pair.Item2;
+            }
+            register.Shown += async (_, _) => await Scenario();
+            async Task Scenario()
+            {
+                try
+                {
+                    Pair(hostA); await Invoke("ConnectAsync");
+                    terminal.Scan("101");
+                    await Until(() => terminal.Ticket.Lines.Count == 1 && terminal.CanCommand("Checkout"));
+                    var original = terminal.Ticket.Lines[0];
+                    await Invoke("DisconnectAsync");
+                    Pair(hostB);
+                    await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Invoke("ConnectAsync"));
+                    Assert.AreEqual(original, terminal.Ticket.Lines.Single());
+                    Assert.IsFalse(terminal.CanScan);
+                    Pair(hostA); await Invoke("ConnectAsync");
+                    Assert.IsTrue(terminal.CanScan);
+                    Assert.AreEqual(original, terminal.Ticket.Lines.Single());
+                    // An empty ticket may intentionally switch stores.
+                    terminal.Ticket.Clear();
+                    await Invoke("DisconnectAsync");
+                    Pair(hostB); await Invoke("ConnectAsync");
+                    Assert.IsTrue(terminal.CanScan);
+                    Assert.AreEqual(0L, first.Data.GetDaySales(first.Data.CurrentBusinessDate()).Count);
+                    Assert.AreEqual(0L, second.Data.GetDaySales(second.Data.CurrentBusinessDate()).Count);
+                }
+                catch (Exception error) { failure = error; }
+                finally { register.Close(); }
+            }
+            Application.Run(register);
+            Assert.IsNull(failure, failure?.ToString());
+        }
+        finally
+        {
+            Task.Run(async () => { await hostA.DisposeAsync(); await hostB.DisposeAsync(); }).GetAwaiter().GetResult();
+            Directory.Delete(root, true);
+        }
+    }
+
     private static async Task Until(Func<bool> condition)
     { var deadline = DateTime.UtcNow.AddSeconds(12); while(!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.IsTrue(condition(), "The store terminal operation did not finish."); }
     private static IEnumerable<Control> Descendants(Control parent)
