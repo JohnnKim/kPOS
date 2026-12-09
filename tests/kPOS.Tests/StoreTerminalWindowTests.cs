@@ -203,6 +203,68 @@ public sealed class StoreTerminalWindowTests
         }
     }
 
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void QueuedScansSurviveBackgroundRefreshAndAnUnknownBarcode(bool refresh)
+    {
+        string root = Directory.CreateTempSubdirectory("kpos-scan-queue-").FullName;
+        using var fixture = new StoreCheckoutTests.Fixture();
+        var host = Task.Run(() => HomeTerminalHost.StartAsync(fixture.Path, IPAddress.Loopback, StoreCheckoutTests.Port(), checkoutEnabled: true)).GetAwaiter().GetResult();
+        try
+        {
+            using var register = new RegisterForm(fixture.Data, new RegisterFolders(root)) { Opacity = 0, ShowInTaskbar = false };
+            var terminal = register.ConfigureLan(Path.Combine(root, "station.json"), station: true);
+            terminal.ConfirmClose = () => true;
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            Exception? failure = null;
+            register.Shown += async (_, _) => await Scenario();
+            async Task Scenario()
+            {
+                try
+                {
+                    foreach (var pair in new[] { ("Store address", host.Url), ("Certificate SHA256", host.Fingerprint), ("Store checkout key", host.StoreToken) })
+                        Descendants(terminal).OfType<TextBox>().Single(box => box.AccessibleName == pair.Item1).Text = pair.Item2;
+                    await (Task)typeof(StoreTerminalForm).GetMethod("ConnectAsync", flags)!.Invoke(terminal, null)!;
+                    if (refresh)
+                    {
+                        var gate = new TaskCompletionSource();
+                        Func<Task> load = () => gate.Task;
+                        var running = (Task)typeof(StoreTerminalForm).GetMethod("RunAsync", flags)!.Invoke(terminal, [load, true])!;
+                        terminal.Scan("101"); terminal.Scan("201");
+                        gate.SetResult(); await running;
+                    }
+                    else
+                    {
+                        terminal.Scan("9999999999999");
+                        terminal.Scan("101"); terminal.Scan("201");
+                        await Until(() => !(bool)typeof(StoreTerminalForm).GetField("working", flags)!.GetValue(terminal)!);
+                    }
+                    Assert.AreEqual(2L, terminal.Ticket.ItemCount);
+                    Assert.AreEqual(2, terminal.Ticket.Lines.Count);
+                    if (!refresh) StringAssert.Contains(terminal.Status, "9999999999999");
+                }
+                catch (Exception error) { failure = error; }
+                finally { register.Close(); }
+            }
+            Application.Run(register);
+            Assert.IsNull(failure, failure?.ToString());
+        }
+        finally { Task.Run(async () => await host.DisposeAsync()).GetAwaiter().GetResult(); Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
+    public void ArchivedLookupSelectionCannotBeAddedToTheLocalSale()
+    {
+        using var data = new RegisterData(":memory:");
+        var selected = data.FindProduct("101")!;
+        using var register = new RegisterForm(data, new RegisterFolders(Path.GetTempPath()));
+        Assert.IsTrue(data.SetProductArchived(selected.Barcode, true));
+        typeof(RegisterForm).GetMethod("AddItem", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(register, [selected]);
+        Assert.IsFalse(register.HasLocalTicket);
+        Assert.IsTrue(Descendants(register).Any(control => control.Text.Contains("no longer available", StringComparison.OrdinalIgnoreCase)));
+    }
+
     private static async Task Until(Func<bool> condition)
     { var deadline = DateTime.UtcNow.AddSeconds(12); while(!condition() && DateTime.UtcNow < deadline) await Task.Delay(10); Assert.IsTrue(condition(), "The store terminal operation did not finish."); }
     private static IEnumerable<Control> Descendants(Control parent)

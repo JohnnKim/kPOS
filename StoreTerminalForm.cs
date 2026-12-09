@@ -20,7 +20,7 @@ internal sealed class StoreTerminalForm : PosForm
     internal TaxSettings Taxes => info?.Taxes ?? new(info?.TaxRate ?? 0);
     internal RegisterKeys Shortcuts => KeysProfile;
     internal bool Active { get; private set; }
-    internal bool CanScan => Ready && pending is null && (!working || scanning);
+    internal bool CanScan => Ready && pending is null && (!working || scanning || backgroundRefresh);
     internal string Indicator => connection.Text;
     internal Color IndicatorColor => connection.ForeColor;
     internal string Status => feedback.Text;
@@ -215,15 +215,25 @@ internal sealed class StoreTerminalForm : PosForm
         scanning = true; RenderEnabled();
         try
         {
-        while(scans.TryDequeue(out var scan))
-        {
-            Product product;
-            try { product = await client!.StoreProductAsync(scan.Code, closing.Token); }
-            catch(HttpRequestException error) when(error.StatusCode == System.Net.HttpStatusCode.NotFound && scan.Code.Any(char.IsLetter))
-            { await LookupAsync(scan.Code); continue; }
-            if(scan.Case && !product.HasCasePrice) throw new InvalidOperationException("This item has no case price.");
-            int row = sale.Add(product, scan.Case); Render(row); feedback.Text = product.Description;
-        }
+            var failures = new List<string>();
+            while(scans.TryDequeue(out var scan))
+            {
+                try
+                {
+                    Product product;
+                    try { product = await client!.StoreProductAsync(scan.Code, closing.Token); }
+                    catch(HttpRequestException error) when(error.StatusCode == System.Net.HttpStatusCode.NotFound && scan.Code.Any(char.IsLetter))
+                    { await LookupAsync(scan.Code); continue; }
+                    if(scan.Case && !product.HasCasePrice) throw new InvalidOperationException("This item has no case price.");
+                    int row = sale.Add(product, scan.Case); Render(row); feedback.Text = product.Description;
+                }
+                catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException)
+                {
+                    failures.Add($"{scan.Code}: {error.Message}");
+                }
+            }
+            if (failures.Count > 0)
+                feedback.Text = "Not added — review and rescan: " + string.Join("; ", failures);
         }
         finally { scanning = false; RenderEnabled(); }
     }
@@ -308,10 +318,10 @@ internal sealed class StoreTerminalForm : PosForm
     {
         if(working || IsDisposed) return;
         working = true; backgroundRefresh=quiet; if(!quiet) { connection.Text = "● Checking…"; connection.ForeColor = Color.DarkGoldenrod; } RenderEnabled();
-        try { await action(); if(!IsDisposed && Ready) { connection.Text = "● Connected"; connection.ForeColor = Color.DarkGreen; } }
+        string previousFeedback = feedback.Text;
+        try { await action(); if(quiet && !IsDisposed) feedback.Text = previousFeedback; if(!IsDisposed && Ready) { connection.Text = "● Connected"; connection.ForeColor = Color.DarkGreen; } }
         catch(Exception error) when(error is HttpRequestException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or OperationCanceledException or JsonException)
         {
-            scans.Clear();
             if(!IsDisposed) { connection.Text = "● Check connection"; connection.ForeColor = PosView.Error; feedback.Text = error.Message; }
         }
         finally

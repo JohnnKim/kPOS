@@ -647,13 +647,20 @@ internal sealed partial class RegisterForm : PosForm
 
     private void AddItem(Product product)
     {
+        var current = data.FindScanProduct(product.ScannedBarcode ?? product.Barcode);
+        if (current is null)
+        {
+            status.Text = "This item is no longer available. Refresh item lookup and select another item.";
+            return;
+        }
+        product = current;
         if (nextItemIsCase && !product.HasCasePrice)
         {
             status.Text = $"{product.Description} has no case price. Press Esc to return to unit sales.";
             return;
         }
 
-        int selected = sale.Add(data.CheckoutProduct(product.ScannedBarcode is null ? data.FindScanProduct(product.Barcode) ?? product : product), nextItemIsCase);
+        int selected = sale.Add(data.CheckoutProduct(product), nextItemIsCase);
         status.Text = nextItemIsCase ? $"Case added: {product.Description}" : $"Added: {product.Description}";
         SetCaseSale(false);
         RefreshTicket(selected);
