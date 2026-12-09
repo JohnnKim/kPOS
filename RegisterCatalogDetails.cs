@@ -35,15 +35,19 @@ internal sealed partial class RegisterData
             items.ToDictionary(i => i.Product.Barcode, i => i.OnHand), ReadCatalogDetails());
     }
 
-    public IReadOnlyDictionary<string, CatalogDetails> ReadCatalogDetails()
+    public IReadOnlyDictionary<string, CatalogDetails> ReadCatalogDetails() => ReadCatalogDetails(null, null);
+
+    private IReadOnlyDictionary<string, CatalogDetails> ReadCatalogDetails(SqliteTransaction? transaction, string? barcode)
     {
-        using var command = Command("""
+        using var command = Command($$"""
             SELECT p.barcode, coalesce(d.brand,''), coalesce(d.product_type,''), coalesce(d.vendor_code,''), d.unit_cost_cents,
                 i.distributor_id, coalesce(s.name,''), coalesce(d.settings_json,'{}') FROM products p
             LEFT JOIN product_details d ON d.barcode = p.barcode
             LEFT JOIN distributor_items i ON i.barcode = p.barcode
             LEFT JOIN purchase_distributors s ON s.id = i.distributor_id
-            """);
+            {{(barcode is null ? "" : "WHERE p.barcode = $barcode")}}
+            """, transaction);
+        if (barcode is not null) command.Parameters.AddWithValue("$barcode", barcode);
         using var reader = command.ExecuteReader();
         var result = new Dictionary<string, CatalogDetails>(StringComparer.OrdinalIgnoreCase);
         while (reader.Read()) result.Add(reader.GetString(0), new(reader.GetString(1), reader.GetString(2), reader.GetString(3),
@@ -56,7 +60,7 @@ internal sealed partial class RegisterData
 
     private static ItemSetup? NormalizeSetup(ItemSetup? setup) => setup == new ItemSetup() ? null : setup;
 
-    public string? SaveCatalogProduct(Product product, Product? original, CatalogDetails details)
+    public string? SaveCatalogProduct(Product product, Product? original, CatalogDetails details, CatalogDetails? expectedDetails = null)
     {
         if (details.Brand.Length > 80 || details.Type.Length > 60 || details.VendorCode.Length > 100 ||
             details.UnitCost is < 0 or > 999999999.99m)
@@ -64,6 +68,14 @@ internal sealed partial class RegisterData
         ItemSetup setup = details.Setup ?? new();
         if(setup.Class.Length > 60 || setup.Bin.Length > 80 || setup.Notes.Length > 2000 || new[] { setup.Par, setup.ReorderPoint, setup.ShelfCapacity, setup.ShelfQuantity }.Any(value => value is < 0 or > 999999)) return "Check the storage fields, quantities and item notes.";
         using var transaction = connection.BeginTransaction(deferred: false);
+        if (original is not null && expectedDetails is not null)
+        {
+            var current = ReadCatalogDetails(transaction, original.Barcode).GetValueOrDefault(original.Barcode);
+            // Supplier names are display text; compare the persisted assignment instead.
+            CatalogDetails Comparable(CatalogDetails value) => value with { Supplier = "", Setup = NormalizeSetup(value.Setup) };
+            if (current is null || Comparable(current) != Comparable(expectedDetails))
+                return "This product changed in another window. Close and reopen it to edit the latest details.";
+        }
         string? problem = SaveProductInTransaction(product, original, transaction);
         if (problem is not null) return problem;
         using var write = Command("""

@@ -179,7 +179,7 @@ internal sealed class ProductEditorForm : PosForm
                         unitCost = parsed;
                     }
                     problem = data is null ? save(product) : data.SaveCatalogProduct(product, clone ? null : existing,
-                        new(brand.Text, type.Text, vendorCode.Text, unitCost, ((SupplierChoice)supplier.SelectedItem!).Id, Setup:CurrentSetup()));
+                        new(brand.Text, type.Text, vendorCode.Text, unitCost, ((SupplierChoice)supplier.SelectedItem!).Id, Setup:CurrentSetup()), expectedDetails: clone ? null : meta);
                 }
                 catch (SqliteException error)
                 {
