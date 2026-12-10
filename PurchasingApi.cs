@@ -90,7 +90,7 @@ internal static class PurchasingApi
         app.MapPost("/api/v1/purchasing/distributor", (VendorChange change, HttpContext context) => Write(context, data =>
         { ValidateContact(change.Details); return new Distributor(data.SaveDistributor(change.Id, change.Details), change.Details); }));
         app.MapPost("/api/v1/purchasing/vendor", (VendorChange request, HttpContext context) => Write(context, data =>
-        { if(string.IsNullOrWhiteSpace(request.Details.Name) || request.Details.Name.Length > 120 || request.Details.Address.Length > 500) throw new ArgumentException("Enter a vendor name and shorter address."); data.SaveDistributor(request.Id, request.Details); return data.ReadPurchasing(); }));
+        { ValidateContact(request.Details); data.SaveDistributor(request.Id, request.Details); return data.ReadPurchasing(); }));
         app.MapPost("/api/v1/purchasing/stock", (RemoteStockChange request, HttpContext context) => Write(context, data =>
         {
             if(!Enum.IsDefined(request.Kind) || request.Units is < 0 or > 999999999 || data.FindProduct(request.Barcode) is null) throw new ArgumentException("Check the stock item and quantity.");
@@ -118,10 +118,10 @@ internal static class PurchasingApi
         }
     }
 
-    private static void ValidateContact(OrderContact contact)
+    private static void ValidateContact(OrderContact? contact)
     {
-        if (string.IsNullOrWhiteSpace(contact.Name) || contact.Name.Length > 120 || contact.Address.Length > 500 ||
-            new[] { contact.Contact, contact.Phone, contact.Email, contact.Account }.Any(field => field.Length > 120))
+        if (contact is null || string.IsNullOrWhiteSpace(contact.Name) || contact.Name.Length > 120 || contact.Address is null || contact.Address.Length > 500 ||
+            new[] { contact.Contact, contact.Phone, contact.Email, contact.Account }.Any(field => field is null || field.Length > 120))
             throw new ArgumentException("Enter a name and check the contact field lengths.");
     }
 }

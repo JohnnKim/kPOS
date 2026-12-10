@@ -170,6 +170,8 @@ internal sealed class HomeTerminalHost : IAsyncDisposable
         }
         catch
         {
+            app.Lifetime.StopApplication();
+            await changes.ConfigureAwait(false);
             await app.DisposeAsync().ConfigureAwait(false);
             certificate.Dispose();
             throw;

@@ -9,36 +9,67 @@ internal static class StoreChanges
 {
     internal static Task Map(WebApplication app, string database)
     {
-        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var subscribers = new ConcurrentDictionary<Guid, Channel<long>>();
+        var gate = new object();
+        long latest = -1;
         CancellationToken stopping = app.Lifetime.ApplicationStopping;
-        app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+        var registration = app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+        Task worker = Task.Run(async () =>
         {
-            long previous = -1; int heartbeat = 0;
+            RegisterData? data = null;
+            int heartbeat = 0;
             try
             {
-                using var data = RegisterData.OpenHomeConnection(database);
-                while(!stopping.IsCancellationRequested)
+                await started.Task.WaitAsync(stopping).ConfigureAwait(false);
+                while (!stopping.IsCancellationRequested)
                 {
-                    long revision;
-                    try { revision=data.Revision(); } catch(Microsoft.Data.Sqlite.SqliteException){await Task.Delay(500,stopping).ConfigureAwait(false);continue;}
-                    if(revision != previous || ++heartbeat >= 20)
-                    { foreach(var channel in subscribers.Values) channel.Writer.TryWrite(revision); previous = revision; heartbeat = 0; }
+                    try
+                    {
+                        data ??= RegisterData.OpenHomeConnection(database);
+                        long revision = data.Revision();
+                        lock (gate)
+                        {
+                            if (revision != latest || ++heartbeat >= 20)
+                            {
+                                foreach (var channel in subscribers.Values) channel.Writer.TryWrite(revision);
+                                latest = revision;
+                                heartbeat = 0;
+                            }
+                        }
+                    }
+                    catch (Microsoft.Data.Sqlite.SqliteException)
+                    {
+                        // Reopen after transient failures, including a failed initial connection.
+                        data?.Dispose();
+                        data = null;
+                        await Task.Delay(500, stopping).ConfigureAwait(false);
+                        continue;
+                    }
                     await Task.Delay(250, stopping).ConfigureAwait(false);
                 }
             }
-            catch(OperationCanceledException) when(stopping.IsCancellationRequested) { }
-            finally { foreach(var channel in subscribers.Values) channel.Writer.TryComplete(); completed.TrySetResult(); }
-        }));
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
+            finally
+            {
+                registration.Dispose();
+                data?.Dispose();
+                foreach (var channel in subscribers.Values) channel.Writer.TryComplete();
+            }
+        });
         app.MapGet("/api/v1/changes", async (HttpContext context) =>
         {
             using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(stopping, context.RequestAborted);
             var channel = Channel.CreateBounded<long>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
-            Guid id = Guid.NewGuid(); subscribers[id] = channel;
+            Guid id = Guid.NewGuid();
+            lock (gate)
+            {
+                subscribers[id] = channel;
+                if (latest >= 0) channel.Writer.TryWrite(latest);
+            }
             context.Response.ContentType = "text/event-stream";
             try
             {
-                using(var data = RegisterData.OpenHomeConnection(database)) channel.Writer.TryWrite(data.Revision());
                 await foreach(long revision in channel.Reader.ReadAllAsync(cancelled.Token))
                 {
                     await context.Response.WriteAsync($"data: {revision}\n\n", cancelled.Token);
@@ -48,7 +79,7 @@ internal static class StoreChanges
             catch(OperationCanceledException) when(cancelled.IsCancellationRequested) { }
             finally { subscribers.TryRemove(id, out _); channel.Writer.TryComplete(); }
         });
-        return completed.Task;
+        return worker;
     }
 }
 
