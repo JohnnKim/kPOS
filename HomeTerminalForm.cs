@@ -45,7 +45,6 @@ internal sealed class HomeTerminalForm : PosForm
     private HomeTerminalClient? client;
     private CancellationTokenSource? connectionAttempt;
     private HomeOrderRequest[]? pending;
-    private string? pendingEndpoint;
     private CancellationTokenSource? live;
     private bool livePending;
     private bool working;
@@ -93,6 +92,7 @@ internal sealed class HomeTerminalForm : PosForm
                 if(verified.Role != "Remote Connection") throw new InvalidOperationException("Use Copy Remote Pairing from Host Terminal for this window.");
                 if(pending is not null && pendingStore is Guid original && original != verified.StoreId) throw new InvalidOperationException("Reconnect to the original store to confirm the unconfirmed order.");
                 verified = await next.HeartbeatAsync(new(connectionId, terminalName.Text.Trim()), attempt.Token);
+                if(pending is not null && pendingStore != verified.StoreId) throw new InvalidOperationException("Reconnect to the original store to confirm the unconfirmed order.");
             }
             catch { next.Dispose(); throw; }
             finally { if (ReferenceEquals(connectionAttempt, attempt)) connectionAttempt = null; }
@@ -444,9 +444,9 @@ internal sealed class HomeTerminalForm : PosForm
         {
             if(basket.Count == 0) AddToOrder();
             if(basket.Count == 0) return;
-            pending = basket.Select(item => item.Request).ToArray(); pendingEndpoint = connectedEndpoint; pendingStore = hostInfo?.StoreId;
+            pending = basket.Select(item => item.Request).ToArray(); pendingStore = hostInfo?.StoreId;
         }
-        if(pendingEndpoint != connectedEndpoint) throw new InvalidOperationException("Reconnect to the original store to confirm the pending order.");
+        if(pendingStore is not Guid originalStore || hostInfo?.StoreId != originalStore) throw new InvalidOperationException("Reconnect to the original store to confirm the pending order.");
         HomeOrderReceipt[] receipts;
         try { receipts = await Connected.SendBatchAsync(pending, closing.Token); }
         catch(HttpRequestException error) when(error.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict)

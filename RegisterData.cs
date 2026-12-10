@@ -174,6 +174,12 @@ internal sealed partial class RegisterData : IDisposable
             return $"That code or barcode is already used by {description}.";
 
         WriteProduct(product, transaction);
+        // The primary scan represents the catalog selling unit, even when it is a multipack.
+        // Other aliases may represent differently priced packs and retain their prices.
+        using var primaryScan = Command("UPDATE scan_aliases SET price_cents=$price WHERE scan=$barcode AND barcode=$barcode", transaction);
+        primaryScan.Parameters.AddWithValue("$price", Cents(product.UnitPrice));
+        primaryScan.Parameters.AddWithValue("$barcode", product.Barcode);
+        primaryScan.ExecuteNonQuery();
         RecordPrice(product, original, transaction);
         return null;
     }

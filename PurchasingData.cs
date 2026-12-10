@@ -94,13 +94,13 @@ internal sealed partial class RegisterData
     }
     internal SavedPurchaseOrder[] ReadPurchaseOrders(bool hasOrderVisibility = true)
     {
-        using var query = Command(hasOrderVisibility
-            ? "SELECT payload_json,status,hidden FROM purchase_orders ORDER BY created_at DESC LIMIT 500"
-            : "SELECT payload_json,status,0 FROM purchase_orders ORDER BY created_at DESC LIMIT 500");
+        // Keep every outstanding order available for receiving; cap only the history.
+        const string visible = "status IN ('Placed','Part received') OR id IN (SELECT id FROM purchase_orders ORDER BY created_at DESC LIMIT 500)";
+        using var query = Command($"SELECT payload_json,status,{(hasOrderVisibility ? "hidden" : "0")} FROM purchase_orders WHERE {visible} ORDER BY created_at DESC");
         using var rows = query.ExecuteReader(); var orders = new List<SavedPurchaseOrder>();
         while(rows.Read()) orders.Add(JsonSerializer.Deserialize<SavedPurchaseOrder>(rows.GetString(0))! with { Status = rows.GetString(1), Hidden = rows.GetBoolean(2) });
         rows.Close();
-        using var counts=Command("SELECT order_id,barcode,received FROM purchase_lines WHERE order_id IN (SELECT id FROM purchase_orders ORDER BY created_at DESC LIMIT 500)");
+        using var counts=Command($"SELECT order_id,barcode,received FROM purchase_lines WHERE order_id IN (SELECT id FROM purchase_orders WHERE {visible})");
         using var lines=counts.ExecuteReader();var received=new Dictionary<(Guid,string),long>();
         while(lines.Read())received[(Guid.Parse(lines.GetString(0)),lines.GetString(1))]=lines.GetInt64(2);
         return orders.Select(order=>order with {Lines=order.Lines.Select(line=>line with {Received=received.GetValueOrDefault((order.Id,line.Product.Barcode))}).ToArray()}).ToArray();
