@@ -14,6 +14,7 @@ public sealed class PurchasingRecoverySafetyTests
     [DataRow("{\"Place\":{},\"Receive\":{}}")]
     [DataRow("""{"Receive":{"Id":"11111111-1111-1111-1111-111111111111","OrderId":"22222222-2222-2222-2222-222222222222","Lines":[]}}""")]
     [DataRow("""{"Place":{"Id":"11111111-1111-1111-1111-111111111111","SupplierId":1,"Number":"PO","Notes":"","Lines":[null]}}""")]
+    [DataRow("""{"Receive":{"Id":"11111111-1111-1111-1111-111111111111","OrderId":"22222222-2222-2222-2222-222222222222","Lines":[{"Barcode":"101","Units":1,"InvoiceUnitCost":-1}]}}""")]
     public void UnreadableRecoveryBlocksCommandsAndPreservesTheFile(string contents)
     {
         string root = Directory.CreateTempSubdirectory("kpos-recovery-safety-").FullName;

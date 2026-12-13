@@ -271,14 +271,24 @@ public static class KposExecutableTest
                 if (!SetWindowPos(catalog, IntPtr.Zero, 0, 0, 620, 360, 0x0016))
                     throw new Win32Exception();
                 IntPtr horizontalBar = FindTableScrollBar(catalog, horizontal: true);
-                IntPtr verticalBar = TryFindTableScrollBar(catalog, horizontal: false);
                 IntPtr productTable = GetParent(horizontalBar);
-                WaitUntil(() => ScrollPosition(horizontalBar) == 0 && (verticalBar == IntPtr.Zero || ScrollPosition(verticalBar) == 0),
+                // Force six rows to overflow even when the desktop scales the dialog down.
+                // Wait for the table's own visible scrollbar after the layout pass.
+                if (!SetWindowPos(catalog, IntPtr.Zero, 0, 0, 620, 220, 0x0016))
+                    throw new Win32Exception();
+                IntPtr verticalBar = FindTableScrollBar(productTable, horizontal: false);
+                WaitUntil(() => ScrollPosition(horizontalBar) == 0 && ScrollPosition(verticalBar) == 0,
                     "open the product table at the top left");
                 Send(productTable, 0x0100, 0x27); // Right
                 WaitUntil(() => ScrollPosition(horizontalBar) > 0, "scroll product columns with the Right arrow");
                 Send(productTable, 0x0100, 0x25); // Left
                 WaitUntil(() => ScrollPosition(horizontalBar) == 0, "scroll product columns with the Left arrow");
+                // A wheel scroll moves the viewport without changing the selected row.
+                // Exercise keyboard selection first, starting on the first product.
+                for (int row = 0; row < 5; row++) Send(productTable, 0x0100, 0x28); // Down
+                WaitUntil(() => ScrollPosition(verticalBar) > 0, "reach the last product with Down");
+                for (int row = 0; row < 5; row++) Send(productTable, 0x0100, 0x26); // Up
+                WaitUntil(() => ScrollPosition(verticalBar) == 0, "return to the first product with Up");
                 WindowRect productBounds;
                 GetWindowRect(productTable, out productBounds);
                 int pointer = (((productBounds.Top + productBounds.Bottom) / 2) << 16) |
@@ -288,7 +298,10 @@ public static class KposExecutableTest
                 WaitUntil(() => ScrollPosition(horizontalBar) > 0, "route fine touchpad scrolling from search to the product table");
                 if (!PostMessage(FindTextBox(catalog), 0x020A, (IntPtr)(-120 << 16), (IntPtr)pointer))
                     throw new Win32Exception();
-                WaitUntil(() => (verticalBar == IntPtr.Zero || ScrollPosition(verticalBar) > 0) && TextIsInBounds(catalog, "Search &by") &&
+                WaitUntil(() => IsWindowVisible(verticalBar) && ScrollPosition(verticalBar) > 0, "scroll overflowing catalog rows with the wheel");
+                if (!SetWindowPos(catalog, IntPtr.Zero, 0, 0, 620, 360, 0x0016))
+                    throw new Win32Exception();
+                WaitUntil(() => TextIsInBounds(catalog, "Search &by") &&
                     TextIsInBounds(catalog, "&Add Item") && TextIsInBounds(catalog, "Close"),
                     "scroll product rows while keeping search and actions visible");
                 Send(FindChildWithText(catalog, "&Add Item"), 0x00F5, 0);

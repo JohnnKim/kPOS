@@ -9,6 +9,16 @@ namespace Kpos.Tests;
 public sealed class PurchasingTests
 {
     [TestMethod]
+    public void MissingPurchaseNotesProduceValidationErrorBeforeWriting()
+    {
+        using var data = new RegisterData(":memory:");
+        long vendor = data.SaveDistributor(null, new("Supplier"));
+        var request = new PlacePurchaseRequest(Guid.NewGuid(), vendor, "TEST", null, null!, [new("101", 1)]);
+        Assert.ThrowsExactly<ArgumentException>(() => data.PlacePurchase(request));
+        Assert.HasCount(0, data.ReadPurchaseOrders());
+    }
+
+    [TestMethod]
     public void OrdersAndPartialReceiptsAreAtomicAndRetriesCannotDuplicateStock()
     {
         using var data=new RegisterData(":memory:");var p=data.FindProduct("101")!;var other=data.FindProduct("102")!;

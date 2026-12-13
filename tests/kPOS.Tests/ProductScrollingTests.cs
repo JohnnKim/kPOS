@@ -7,6 +7,33 @@ namespace Kpos.Tests;
 public sealed class ProductScrollingTests
 {
     [TestMethod]
+    public void CatalogRequiresVerticalScrollingUnlessEveryRowFits()
+    {
+        using var data = new RegisterData(":memory:");
+        using var window = new ProductListForm(data.ListProducts(), false, data: data) { Opacity = 0, ShowInTaskbar = false };
+        window.Show();
+        var grid = Descendants(window).OfType<ProductGrid>().Single();
+        foreach (var size in new[] { new Size(620, 360), new Size(620, 220), new Size(1100, 700) })
+        {
+            window.Size = size;
+            Application.DoEvents();
+            Assert.AreEqual(6, grid.RowCount);
+            var vertical = grid.Controls.OfType<VScrollBar>().Single();
+            if (!vertical.Visible)
+                Assert.AreEqual(grid.RowCount, grid.DisplayedRowCount(false), $"Clipped products at {size}");
+            if (size.Height == 220)
+            {
+                Assert.IsTrue(vertical.Visible);
+                Assert.IsTrue(grid.DisplayedRowCount(false) > 0);
+                grid.Focus();
+                for (int i = 1; i < grid.RowCount; i++) Press(grid, Keys.Down);
+                Assert.AreEqual(grid.RowCount - 1, grid.CurrentRow!.Index);
+                Assert.IsTrue(grid.FirstDisplayedScrollingRowIndex > 0);
+            }
+        }
+    }
+
+    [TestMethod]
     public void ItemLookupScrollsAndSearchesTheFullCatalogWithVirtualRows()
     {
         Product[] products = Enumerable.Range(0, 25_000).Select(index => new Product(

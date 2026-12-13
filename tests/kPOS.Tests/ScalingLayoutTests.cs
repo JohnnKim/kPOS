@@ -5,6 +5,47 @@ namespace Kpos.Tests;
 public sealed class ScalingLayoutTests
 {
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void PromotionRowsUseCurrentTemplateAfterResizing(bool labels)
+    {
+        using var data = new RegisterData(":memory:");
+        using var form = new ItemSelectionForm(data, labels) { Opacity = 0, ShowInTaskbar = false };
+        form.Show();
+        var grid = Children(form).OfType<DataGridView>().Single();
+        foreach (int width in new[] { 750, 1200, 900 })
+        {
+            form.Size = new Size(width, width * 9 / 16);
+            Application.DoEvents();
+            Assert.AreEqual(grid.RowTemplate.Height, grid.Rows[0].Height);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(0.6)]
+    [DataRow(1.4)]
+    public void ShownMeasuresOverflowInReferencePixels(double factor)
+    {
+        using var form = new PosForm { Opacity = 0, ShowInTaskbar = false, ClientSize = new Size(400, 250) };
+        var label = new Label { AutoSize = true, Text = "Footer" };
+        form.Controls.Add(label);
+        form.Show();
+        Application.DoEvents();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var minimum = typeof(PosForm).GetField("minimumCanvas", flags)!;
+        var layout = (ProportionalLayout)typeof(PosForm).GetField("proportional", flags)!.GetValue(form)!;
+        var original = (Size)minimum.GetValue(form)!;
+        form.ClientSize = new Size((int)(original.Width * factor), (int)(original.Height * factor));
+        Application.DoEvents();
+        double applied = layout.AppliedScale;
+        Assert.AreEqual(factor, applied, 0.03);
+        label.Top = (int)Math.Round((original.Height + 30) * applied) - label.Height;
+        int expected = (int)Math.Ceiling((label.Bottom + label.Margin.Bottom) / applied) + 4;
+        typeof(PosForm).GetMethod("OnShown", flags)!.Invoke(form, [EventArgs.Empty]);
+        Assert.AreEqual(expected, ((Size)minimum.GetValue(form)!).Height);
+    }
+
+    [TestMethod]
     public void RegisterPreservesProportionsAndTextSizeThroughRepeatedResizes()
     {
         using var data=new RegisterData(":memory:");using var window=new RegisterForm(data,new RegisterFolders(Path.GetTempPath())){Opacity=0,ShowInTaskbar=false,WindowState=FormWindowState.Normal};

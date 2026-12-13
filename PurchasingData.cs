@@ -116,7 +116,7 @@ internal sealed partial class RegisterData
     }
     internal SavedPurchaseOrder PlacePurchase(PlacePurchaseRequest request)
     {
-        if(request.Id == Guid.Empty || string.IsNullOrWhiteSpace(request.Number) || request.Number.Length > 64 || request.Notes.Length > 2000) throw new ArgumentException("Enter an order number and shorter notes.");
+        if(request.Id == Guid.Empty || string.IsNullOrWhiteSpace(request.Number) || request.Number.Length > 64 || request.Notes is null || request.Notes.Length > 2000) throw new ArgumentException("Enter an order number and shorter notes.");
         ValidateQuantities(request.Lines, allowZero: false);
         string json = JsonSerializer.Serialize(request with { Lines = request.Lines.OrderBy(line => line.Barcode, StringComparer.Ordinal).ToArray() });
         OrderContact supplier = ReadDistributors().SingleOrDefault(item => item.Id == request.SupplierId)?.Details ?? throw new ArgumentException("Choose a vendor first.");
@@ -167,8 +167,6 @@ internal sealed partial class RegisterData
             if(line.Units > item.Remaining) throw new ArgumentException("Received units cannot exceed the outstanding order quantity.");
             if (line.InvoiceUnitCost is decimal invoiceCost)
             {
-                if (invoiceCost < 0 || invoiceCost > 999999.99m || decimal.Round(invoiceCost, 2) != invoiceCost)
-                    throw new ArgumentException("Enter a nonnegative unit cost with up to two decimal places.");
                 using var cost = Command("""
                     INSERT INTO product_details(barcode, unit_cost_cents, edited_at) VALUES($barcode,$cost,$at)
                     ON CONFLICT(barcode) DO UPDATE SET unit_cost_cents=excluded.unit_cost_cents, edited_at=excluded.edited_at
@@ -191,6 +189,9 @@ internal sealed partial class RegisterData
     {
         if(lines is null || lines.Length is < 1 or > 500 || lines.Any(line => line is null || string.IsNullOrWhiteSpace(line.Barcode) || line.Barcode.Length > 100 || line.Units < (allowZero ? 0 : 1) || line.Units > 999999) || lines.Select(line => line.Barcode).Distinct(StringComparer.OrdinalIgnoreCase).Count() != lines.Length)
             throw new ArgumentException("Choose different items and enter quantities up to 999999 selling units.");
+        if (lines.Any(line => line.InvoiceUnitCost is decimal cost &&
+            (cost < 0 || cost > 999999.99m || decimal.Round(cost, 2) != cost)))
+            throw new ArgumentException("Enter a nonnegative unit cost with up to two decimal places.");
     }
 
     internal OrderWorksheet ReadOrderWorksheet(DateOnly start, DateOnly end)

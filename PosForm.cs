@@ -156,8 +156,11 @@ internal class PosForm : Form
     {
         if (canvas is not null)
         {
-            int height = canvas.Controls.Cast<Control>().Where(control => control.AutoSize)
-                .Select(control => control.Bottom + control.Margin.Bottom + 4).DefaultIfEmpty(0).Max();
+            // Child bounds already include the applied scale. Keep minimumCanvas in reference pixels.
+            double scale = proportional?.AppliedScale ?? 1;
+            int bottom = canvas.Controls.Cast<Control>().Where(control => control.AutoSize)
+                .Select(control => control.Bottom + control.Margin.Bottom).DefaultIfEmpty(0).Max();
+            int height = (int)Math.Ceiling(bottom / scale) + 4;
             if (height > minimumCanvas.Height)
             {
                 minimumCanvas.Height = height;

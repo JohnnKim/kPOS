@@ -16,6 +16,7 @@ internal sealed class ProportionalLayout : IDisposable
     private readonly Dictionary<Control,Metrics> metrics=[];
     private readonly Dictionary<Control,Size> fixedLabels=[];
     private double scale=1;
+    internal double AppliedScale => scale;
     private bool applying;
     private bool applied;
     private sealed record GridSize(int Row, int MinimumRow,int Header, Dictionary<DataGridViewColumn,(int Width,int Minimum)> Columns);

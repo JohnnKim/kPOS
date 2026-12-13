@@ -82,7 +82,9 @@ internal sealed class ItemSelectionForm : PosForm
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
         PosView.Grid(grid);
         grid.AllowUserToResizeRows = grid.AllowUserToResizeColumns = false;
-        grid.RowTemplate.Height = 36; grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Select", Width = 108, MinimumWidth = 98, AutoSizeMode = DataGridViewAutoSizeColumnMode.None });
+        grid.RowHeightInfoNeeded += (_, e) => e.Height = grid.RowTemplate.Height;
+        grid.RowTemplate.Height = 36;
+        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Select", Width = 108, MinimumWidth = 98, AutoSizeMode = DataGridViewAutoSizeColumnMode.None });
         foreach (var (caption, weight) in new[] { ("Barcode", 55), ("Item name", 120), ("Size", 40), ("Price", 35) })
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = caption, ReadOnly = true, FillWeight = weight });
         grid.CellPainting += (_, e) =>
