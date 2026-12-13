@@ -99,7 +99,17 @@ internal sealed class ProportionalLayout : IDisposable
                     column.MinimumWidth=Math.Max(2,(int)Math.Round(dimensions.Minimum*scale));
                     if(column.AutoSizeMode==DataGridViewAutoSizeColumnMode.None || column.AutoSizeMode==DataGridViewAutoSizeColumnMode.NotSet && grid.AutoSizeColumnsMode==DataGridViewAutoSizeColumnsMode.None)column.Width=Math.Max(column.MinimumWidth,(int)Math.Round(dimensions.Width*scale));
                 }
-                if (grid.AutoSizeRowsMode != DataGridViewAutoSizeRowsMode.None && grid.IsHandleCreated) grid.AutoResizeRows(grid.AutoSizeRowsMode);
+                if (grid.AutoSizeRowsMode == DataGridViewAutoSizeRowsMode.None)
+                {
+                    // Avoid materializing entire virtual product lists during a resize.
+                    if (grid.VirtualMode) continue;
+                    foreach (DataGridViewRow row in grid.Rows)
+                    {
+                        row.MinimumHeight = grid.RowTemplate.MinimumHeight;
+                        row.Height = grid.RowTemplate.Height;
+                    }
+                }
+                else if (grid.IsHandleCreated) grid.AutoResizeRows(grid.AutoSizeRowsMode);
             }
         }
         finally{PosView.ResumeLayoutTree(root);applying=false;}

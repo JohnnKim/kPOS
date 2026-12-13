@@ -48,6 +48,7 @@ internal sealed class HomeTerminalForm : PosForm
     private CancellationTokenSource? live;
     private bool livePending;
     private bool working;
+    private bool sending;
     private bool refreshSelectedTab;
     private bool disposed;
     private int connectionGeneration;
@@ -117,6 +118,7 @@ internal sealed class HomeTerminalForm : PosForm
         disconnect.Click += async (_, _) =>
         {
             pendingCommands.Clear();
+            livePending = refreshSelectedTab = false;
             connectionAttempt?.Cancel();
             live?.Cancel();
             connectionGeneration++; var leaving = client; client = null; connectedEndpoint = null; SetConnection("Off", PosView.Muted); DisableData(); status.Text = "Disconnected. Connect when you want to check the store again.";
@@ -133,10 +135,10 @@ internal sealed class HomeTerminalForm : PosForm
         var searchButton = Button("Search", async () => { inventoryPage = 0; activeSearch = search.Text.Trim(); activeStock = new[] { "all", "empty", "low", "uncounted" }[stockFilter.SelectedIndex]; await LoadInventoryAsync(); });
         search.KeyDown += (_, e) => { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; searchButton.PerformClick(); } };
         var details = Button("Item Details", () => ViewItemAsync(items));
-        items.CellDoubleClick += async (_, e) => { if(e.RowIndex >= 0) await RunAsync(() => ViewItemAsync(items)); };
+        items.CellDoubleClick += async (_, e) => { if(e.RowIndex >= 0) await QueueDetailsAsync(items.Rows[e.RowIndex]); };
         var add = PosView.Button("Add to Order", size: 11);
         add.Click += (_, _) => AddToOrder();
-        submit.Click += async (_, _) => await RunAsync(SubmitAsync);
+        submit.Click += async (_, _) => await RequestOrderAsync();
         operationButtons.Add(submit);
         var inventory = HomeTerminalView.Layout();
         HomeTerminalView.Row(inventory, PosView.FilterRow(search, stockFilter, searchButton, details));
@@ -157,7 +159,7 @@ internal sealed class HomeTerminalForm : PosForm
             Button("Next", async () => { if(catalogMore) catalogPage++; await LoadCatalogAsync(); }), ExportButton(catalog)));
         HomeTerminalView.Row(catalogLayout, catalog, true);
         Page("Catalog", catalogLayout);
-        catalog.CellDoubleClick += async (_, e) => { if(e.RowIndex >= 0) await RunAsync(() => ViewItemAsync(catalog)); };
+        catalog.CellDoubleClick += async (_, e) => { if(e.RowIndex >= 0) await QueueDetailsAsync(catalog.Rows[e.RowIndex]); };
 
         report.Items.AddRange(new object[] { new ReportChoice(RecordReport.Sales, "Sales history"), new ReportChoice(RecordReport.Totals, "Daily totals"),
             new ReportChoice(RecordReport.ItemTotals, "Item sales totals"), new ReportChoice(RecordReport.SaleLines, "Sale items"),
@@ -183,7 +185,10 @@ internal sealed class HomeTerminalForm : PosForm
         };
         HomeTerminalView.Row(orderLayout, PosView.Label("Items to request · selling units", 12, FontStyle.Bold));
         HomeTerminalView.Row(orderLayout, basketGrid, true);
-        HomeTerminalView.Row(orderLayout, HomeTerminalView.Actions(remove, Button("Send Order", SubmitAsync, true), Button("Refresh Status", LoadOrdersAsync)));
+        var sendOrder = PosView.Button("Send Order", primary: true, size: 11);
+        sendOrder.Click += async (_, _) => await RequestOrderAsync();
+        operationButtons.Add(sendOrder);
+        HomeTerminalView.Row(orderLayout, HomeTerminalView.Actions(remove, sendOrder, Button("Refresh Status", LoadOrdersAsync)));
         HomeTerminalView.Row(orderLayout, PosView.Label("The store reviews requests before adding them to order quantities.", 11));
         HomeTerminalView.Row(orderLayout, history, true);
         HomeTerminalView.Row(orderLayout, HomeTerminalView.Actions(Button("Previous", async () => { orderPage = Math.Max(0, orderPage - 1); await LoadOrdersAsync(); }),
@@ -403,9 +408,20 @@ internal sealed class HomeTerminalForm : PosForm
         status.Text = $"Order requests · page {orderPage + 1}.";
         if(completed && sound.Checked) System.Media.SystemSounds.Asterisk.Play();
     }
-    private async Task ViewItemAsync(DataGridView grid)
+    private static string? ItemBarcode(DataGridViewRow? row) =>
+        row?.DataBoundItem is HomeStock stock ? stock.Barcode : row?.Cells["Barcode"].Value as string;
+
+    private Task QueueDetailsAsync(DataGridViewRow row)
     {
-        string? barcode = grid.CurrentRow?.DataBoundItem is HomeStock stock ? stock.Barcode : grid.CurrentRow?.Cells["Barcode"].Value as string;
+        string? barcode = ItemBarcode(row);
+        var source = client;
+        return RunCommandAsync(() => ReferenceEquals(source, client) ? ShowItemAsync(barcode) : Task.CompletedTask);
+    }
+
+    private Task ViewItemAsync(DataGridView grid) => ShowItemAsync(ItemBarcode(grid.CurrentRow));
+
+    private async Task ShowItemAsync(string? barcode)
+    {
         if(barcode is null) throw new InvalidOperationException("Select an item first.");
         var source = Connected;
         HomeItemDetails item = await source.ItemAsync(barcode, closing.Token);
@@ -437,6 +453,35 @@ internal sealed class HomeTerminalForm : PosForm
         basketGrid.DataSource = basket.Select(item => new { item.Request.Id, Item = item.Stock.Description, item.Request.Units }).ToArray();
         if(basketGrid.Columns["Id"] is DataGridViewColumn id) id.Visible = false;
     }
+    private Task RequestOrderAsync()
+    {
+        if (sending || pendingCommands.Contains(SendOrderAsync))
+        {
+            status.Text = "This order is already queued or sending.";
+            return Task.CompletedTask;
+        }
+        if (client is null) { status.Text = "Connect to the store before sending an order."; return Task.CompletedTask; }
+        if (pending is null && basket.Count == 0) AddToOrder();
+        if (pending is null && basket.Count == 0) return Task.CompletedTask;
+        queuedStore = hostInfo?.StoreId;
+        queuedOrder = pending ?? basket.Select(item => item.Request).ToArray();
+        if (working) status.Text = "Order queued until the current request finishes.";
+        return RunCommandAsync(SendOrderAsync);
+    }
+
+    private Guid? queuedStore;
+    private HomeOrderRequest[]? queuedOrder;
+
+    private async Task SendOrderAsync()
+    {
+        if (queuedStore != hostInfo?.StoreId || queuedOrder is null ||
+            !queuedOrder.SequenceEqual(pending ?? basket.Select(item => item.Request)))
+            throw new InvalidOperationException("Store or draft changed. Review the order and send again.");
+        sending = true;
+        try { await SubmitAsync(); }
+        finally { sending = false; queuedOrder = null; }
+    }
+
     private async Task SubmitAsync()
     {
         _ = Connected;
@@ -495,12 +540,26 @@ internal sealed class HomeTerminalForm : PosForm
         finally
         {
             working = false;
-            if (!IsDisposed && pendingCommands.TryDequeue(out var command))
-                this.PostIfOpen(() => _ = RunCommandAsync(command));
+            if (!IsDisposed && (pendingCommands.Count > 0 || livePending || refreshSelectedTab))
+                this.PostIfOpen(DrainPending);
+        }
+    }
 
-            if(livePending && !IsDisposed && client is not null) { livePending=false; this.PostIfOpen(() => _ = RunAsync(RefreshLiveAsync, quiet: true)); }
-            if(refreshSelectedTab && !IsDisposed && client is not null)
-            { refreshSelectedTab = false; this.PostIfOpen(() => _ = RunAsync(LoadCurrentAsync)); }
+    private void DrainPending()
+    {
+        // Consume only work that can start now. Its completion schedules the next pass.
+        if (working || IsDisposed) return;
+        if (pendingCommands.TryDequeue(out var command)) _ = RunAsync(command);
+        else if (client is null) livePending = refreshSelectedTab = false;
+        else if (livePending)
+        {
+            livePending = false;
+            _ = RunAsync(RefreshLiveAsync, quiet: true);
+        }
+        else if (refreshSelectedTab)
+        {
+            refreshSelectedTab = false;
+            _ = RunAsync(LoadCurrentAsync);
         }
     }
 

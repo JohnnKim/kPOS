@@ -162,7 +162,7 @@ internal sealed class ProductListForm : PosForm
             deleted.CheckedChanged += (_, _) =>
             {
                 delete.Text = deleted.Checked ? "&Restore Product" : "&Delete Product";
-                create.Enabled = edit.Enabled = !deleted.Checked;
+                create.Enabled = edit.Enabled = clone.Enabled = !deleted.Checked;
                 image.Enabled = !deleted.Checked;
                 breakdown.Enabled = !deleted.Checked;
                 ReloadProducts();

@@ -13,7 +13,7 @@ internal sealed record BackupExportOptions(
 
 internal sealed partial class RegisterData
 {
-    public void ArchiveDay(DateOnly day, string destination)
+    public void ArchiveDay(DateOnly day, string destination, bool overwrite = false)
     {
         using var transaction = connection.BeginTransaction(deferred: true);
         WriteArchive(destination, archive =>
@@ -23,7 +23,7 @@ internal sealed partial class RegisterData
                 if (report != RecordReport.Closeout || ReadCloseout(day, transaction) is not null)
                     WriteReport(archive, report, ReportFileName(report), day, day, CompressionLevel.Optimal, transaction);
             }
-        });
+        }, overwrite);
         transaction.Commit();
     }
 
@@ -200,7 +200,7 @@ internal sealed partial class RegisterData
         }
     }
 
-    private static void WriteArchive(string destination, Action<ZipArchive> write)
+    private static void WriteArchive(string destination, Action<ZipArchive> write, bool overwrite = false)
     {
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -208,7 +208,7 @@ internal sealed partial class RegisterData
             using (var output = File.Open(temporary, FileMode.CreateNew))
             using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
                 write(archive);
-            File.Move(temporary, destination);
+            File.Move(temporary, destination, overwrite);
         }
         finally
         {

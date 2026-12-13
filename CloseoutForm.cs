@@ -321,8 +321,7 @@ internal sealed class CloseoutForm : PosForm
         try
         {
             Directory.CreateDirectory(folder);
-            if (!File.Exists(path))
-                data.ArchiveDay(Day, path);
+            data.ArchiveDay(Day, path, overwrite: true);
             feedback.Text = $"Closed. Archive saved to {Path.GetFileName(path)}.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SqliteException)

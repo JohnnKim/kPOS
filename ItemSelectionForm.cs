@@ -129,6 +129,8 @@ internal sealed class ItemSelectionForm : PosForm
         {
             if (e.KeyCode != Keys.Enter) return;
             e.SuppressKeyPress = true;
+            searchDelay.Stop();
+            Filter();
             var p = matches.FirstOrDefault(p => string.Equals(p.Barcode,search.Text.Trim(),StringComparison.OrdinalIgnoreCase));
             if (field.SelectedIndex == 0) p ??= data.FindScanProduct(search.Text.Trim());
             else if (matches.Length == 1) p = matches[0];
