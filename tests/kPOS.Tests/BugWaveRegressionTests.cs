@@ -113,7 +113,7 @@ public sealed class BugWaveRegressionTests
         try
         {
             using var client = new HomeTerminalClient(host.Url, host.Token, host.Fingerprint);
-            using var form = new HomeTerminalForm { Opacity = 0, ShowInTaskbar = false };
+            using var form = new HomeTerminalForm(store.Path + ".order.json") { Opacity = 0, ShowInTaskbar = false };
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             FieldInfo Field(string name) => typeof(HomeTerminalForm).GetField(name, flags)!;
             T Get<T>(string name) => (T)Field(name).GetValue(form)!;
@@ -134,6 +134,10 @@ public sealed class BugWaveRegressionTests
                     Task held = (Task)typeof(HomeTerminalForm).GetMethod("RunAsync", flags)!.Invoke(form, [(Func<Task>)(() => gate.Task), true])!;
                     Get<Button>("submit").PerformClick();
                     Get<Button>("submit").PerformClick();
+                    var guard = typeof(HomeTerminalForm).GetMethod("CheckOrderStore", flags)!;
+                    var blocked = Assert.ThrowsExactly<TargetInvocationException>(() => guard.Invoke(form, [Guid.NewGuid()]));
+                    Assert.IsInstanceOfType<InvalidOperationException>(blocked.InnerException);
+                    guard.Invoke(form, [Get<StoreConnectionInfo>("hostInfo").StoreId]);
                     items.CurrentCell = items.Rows[0].Cells["Description"];
                     Field("livePending").SetValue(form, true);
                     Get<TabControl>("tabs").SelectedIndex = 3;
@@ -154,7 +158,11 @@ public sealed class BugWaveRegressionTests
             Application.Run(form);
             Assert.IsNull(failure, failure?.ToString());
         }
-        finally { Task.Run(async () => await host.DisposeAsync()).GetAwaiter().GetResult(); }
+        finally
+        {
+            Task.Run(async () => await host.DisposeAsync()).GetAwaiter().GetResult();
+            File.Delete(store.Path + ".order.json.lock");
+        }
     }
 
     private static IEnumerable<Control> Descendants(Control parent) => parent.Controls.Cast<Control>()

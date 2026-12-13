@@ -69,12 +69,14 @@ internal sealed class PurchasingForm : PosForm
             if (pending is not null && (pending.Place is null) == (pending.Receive is null))
                 throw new InvalidDataException("The recovery record must contain exactly one purchasing operation.");
             if (pending?.Place is PlacePurchaseRequest place &&
-                (place.Id == Guid.Empty || place.Number is null || place.Notes is null || place.Lines is null) ||
+                (place.Id == Guid.Empty || place.SupplierId <= 0 || string.IsNullOrWhiteSpace(place.Number) || place.Number.Length > 64 || place.Notes is null || place.Notes.Length > 2000 || place.Lines is null) ||
                 pending?.Receive is ReceivePurchaseRequest receive &&
                 (receive.Id == Guid.Empty || receive.OrderId == Guid.Empty || receive.Lines is null))
                 throw new InvalidDataException("The purchasing recovery request is incomplete.");
+            if (pending is not null)
+                RegisterData.ValidateQuantities(pending.Place?.Lines ?? pending.Receive!.Lines, allowZero: false);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException)
         {
             recoveryError = "Purchasing is disabled. Close any other purchasing window. If recovery cannot be read, keep the file for recovery and reopen after it is repaired. " + error.Message;
             status.Text = recoveryError;
@@ -182,7 +184,7 @@ internal sealed class PurchasingForm : PosForm
         orders.SelectionChanged+=(_,_)=> { if(!rendering && orders.CurrentRow?.DataBoundItem is OrderDisplay row) { selectedOrder=row.Id; RenderLines(); } };
         Shown+=async(_,_)=>await RunAsync(LoadAsync);
         if(local is not null) _ = new LocalDataWatch(this,local,RequestReload);
-        if(remote is not null) _=remote.WatchChangesAsync(_=> { this.PostIfOpen(RequestReload); },closing.Token);
+        if(remote is not null) this.WatchRemoteChanges(remote, _ => RequestReload(), closing.Token);
         FormClosing+=(_,e)=> { if(busy&&!backgroundRefresh) { e.Cancel=true; status.Text="Wait for the current request to finish."; } };
     }
     private Button Action(string text,Func<Task> action,bool primary=false)
@@ -192,9 +194,24 @@ internal sealed class PurchasingForm : PosForm
         if(busy||IsDisposed)return;
         if(recoveryError is not null) { status.Text=recoveryError; return; }
         busy=true; backgroundRefresh=quiet;
+        foreach (var button in commands) button.Enabled = false;
+        status.Text = quiet ? "Refreshing purchase orders…" : "Working…";
         try { await action(); }
         catch(Exception error) when(error is not OutOfMemoryException) { if(!IsDisposed)status.Text=error.Message+(pending is null?"":" Retry Unconfirmed uses the same request; do not enter it again."); }
-        finally { busy=false; backgroundRefresh=false; if(!IsDisposed)foreach(var button in commands)button.Enabled=lease is not null && recoveryError is null; if(reloadPending&&!IsDisposed) { reloadPending=false; await RunAsync(LoadAsync,quiet:true); } }
+        finally
+        {
+            busy = backgroundRefresh = false;
+            if (!IsDisposed && reloadPending)
+            {
+                reloadPending = false;
+                await RunAsync(LoadAsync, quiet: true);
+            }
+            else if (!IsDisposed)
+            {
+                foreach (var button in commands) button.Enabled = lease is not null && recoveryError is null;
+                if (status.Text == "Working…") status.Text = "Ready.";
+            }
+        }
     }
     private void RequestReload() { if(busy)reloadPending=true; else _=RunAsync(LoadAsync,quiet:true); }
     private async Task LoadAsync()

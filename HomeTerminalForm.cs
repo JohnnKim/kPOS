@@ -31,10 +31,12 @@ internal sealed class HomeTerminalForm : PosForm
     private StoreConnectionInfo? hostInfo;
     private Control? connectionFields;
     private Guid? pendingStore;
+    private Guid? draftStore;
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private readonly DateTimePicker from = new() { Format = DateTimePickerFormat.Short, Width = 175, Value = DateTime.Today.AddDays(-7) };
     private readonly DateTimePicker through = new() { Format = DateTimePickerFormat.Short, Width = 175 };
     private readonly ComboBox report = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 225, AccessibleName = "Report type" };
+    private readonly Button sendOrder = PosView.Button("Send Order", primary: true, size: 11);
     private readonly Button submit = PosView.Button("Request Order", primary: true, size: 11);
     private readonly List<(HomeStock Stock, HomeOrderRequest Request)> basket = [];
     private readonly List<Button> operationButtons = [];
@@ -45,7 +47,7 @@ internal sealed class HomeTerminalForm : PosForm
     private HomeTerminalClient? client;
     private CancellationTokenSource? connectionAttempt;
     private HomeOrderRequest[]? pending;
-    private CancellationTokenSource? live;
+    private RemoteChangeWatch? live;
     private bool livePending;
     private bool working;
     private bool sending;
@@ -67,8 +69,16 @@ internal sealed class HomeTerminalForm : PosForm
 
     private static string Preferences => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "kPOS", "home-preferences.json");
 
-    public HomeTerminalForm()
+    private sealed record PendingOrder(Guid StoreId, HomeOrderRequest[] Requests);
+    private readonly string recoveryPath;
+    private readonly FileStream? orderLease;
+    private readonly string? recoveryError;
+
+    public HomeTerminalForm() : this(Path.Combine(Path.GetDirectoryName(Preferences)!, "remote-order.json")) { }
+
+    internal HomeTerminalForm(string recoveryPath)
     {
+        this.recoveryPath = recoveryPath;
         Text = "kPOS — Remote Connection";
         ClientSize = new Size(1140, 780);
         StartPosition = FormStartPosition.CenterScreen;
@@ -81,19 +91,19 @@ internal sealed class HomeTerminalForm : PosForm
         var connect = Button("Connect / Refresh", async () =>
         {
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-            connectionAttempt = attempt;
             int attemptGeneration = connectionGeneration;
             attempt.CancelAfter(TimeSpan.FromSeconds(15));
             string address = url.Text.Trim();
             var next = new HomeTerminalClient(address, key.Text, fingerprint.Text);
+            connectionAttempt = attempt;
             StoreConnectionInfo verified;
             try
             {
                 verified = await next.ConnectionInfoAsync(attempt.Token);
                 if(verified.Role != "Remote Connection") throw new InvalidOperationException("Use Copy Remote Pairing from Host Terminal for this window.");
-                if(pending is not null && pendingStore is Guid original && original != verified.StoreId) throw new InvalidOperationException("Reconnect to the original store to confirm the unconfirmed order.");
+                CheckOrderStore(verified.StoreId);
                 verified = await next.HeartbeatAsync(new(connectionId, terminalName.Text.Trim()), attempt.Token);
-                if(pending is not null && pendingStore != verified.StoreId) throw new InvalidOperationException("Reconnect to the original store to confirm the unconfirmed order.");
+                CheckOrderStore(verified.StoreId);
             }
             catch { next.Dispose(); throw; }
             finally { if (ReferenceEquals(connectionAttempt, attempt)) connectionAttempt = null; }
@@ -102,7 +112,8 @@ internal sealed class HomeTerminalForm : PosForm
                 next.Dispose();
                 return;
             }
-            live?.Cancel();
+            live?.Dispose();
+            DisableData();
             client?.Dispose();
             connectionGeneration++;
             client = next; hostInfo = verified;
@@ -120,7 +131,7 @@ internal sealed class HomeTerminalForm : PosForm
             pendingCommands.Clear();
             livePending = refreshSelectedTab = false;
             connectionAttempt?.Cancel();
-            live?.Cancel();
+            live?.Dispose();
             connectionGeneration++; var leaving = client; client = null; connectedEndpoint = null; SetConnection("Off", PosView.Muted); DisableData(); status.Text = "Disconnected. Connect when you want to check the store again.";
             if(leaving is not null)
             { try { await leaving.LeaveAsync(new(connectionId, terminalName.Text)); } catch(Exception error) when(error is HttpRequestException or OperationCanceledException or IOException) { } finally { leaving.Dispose(); } }
@@ -185,7 +196,7 @@ internal sealed class HomeTerminalForm : PosForm
         };
         HomeTerminalView.Row(orderLayout, PosView.Label("Items to request · selling units", 12, FontStyle.Bold));
         HomeTerminalView.Row(orderLayout, basketGrid, true);
-        var sendOrder = PosView.Button("Send Order", primary: true, size: 11);
+
         sendOrder.Click += async (_, _) => await RequestOrderAsync();
         operationButtons.Add(sendOrder);
         HomeTerminalView.Row(orderLayout, HomeTerminalView.Actions(remove, sendOrder, Button("Refresh Status", LoadOrdersAsync)));
@@ -201,6 +212,29 @@ internal sealed class HomeTerminalForm : PosForm
         HomeTerminalView.Row(terminalLayout, PosView.Label("Remote Connection views store records. Store Terminal rings sales. Host Terminal stays at the store.", 11));
         HomeTerminalView.Row(terminalLayout, HomeTerminalView.Actions(Button("Test Connection", LoadConnectionsAsync), ExportButton(terminals)));
         HomeTerminalView.Row(terminalLayout, terminals, true); Page("Store Status", terminalLayout);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(recoveryPath))!);
+            orderLease = new FileStream(recoveryPath + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            if (TerminalRecovery.Read<PendingOrder>(recoveryPath) is { } saved)
+            {
+                if (saved.StoreId == Guid.Empty || saved.Requests is null)
+                    throw new InvalidDataException("Missing store or order.");
+                RegisterData.ValidateHomeOrders(saved.Requests);
+                pendingStore = saved.StoreId;
+                pending = saved.Requests;
+                submit.Text = sendOrder.Text = "Retry Request";
+                status.Text = "Unconfirmed order restored. Reconnect to the original store and retry.";
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException)
+        {
+            recoveryError = orderLease is null ? "Ordering unavailable. Check file access or close the other Remote Connection window."
+                : "Ordering disabled. Keep the damaged order recovery file for repair.";
+            status.Text = recoveryError;
+            submit.Enabled = sendOrder.Enabled = add.Enabled = remove.Enabled = false;
+            submit.Text = sendOrder.Text = "Order unavailable";
+        }
         RefreshBasket();
 
         try { if(File.Exists(Preferences)) sound.Checked = JsonSerializer.Deserialize<HomePreferences>(File.ReadAllText(Preferences))?.OrderSound ?? false; }
@@ -232,15 +266,14 @@ internal sealed class HomeTerminalForm : PosForm
 
     private void StartLive(HomeTerminalClient source)
     {
-        live?.Cancel(); live?.Dispose(); live=CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-        _=source.WatchChangesAsync(revision=>
+        live = new RemoteChangeWatch(source, revision=>
         {
             this.PostIfOpen(()=>
             {
                 if(IsDisposed||!ReferenceEquals(source,client))return;
                 if(working)livePending=true;else _=RunAsync(RefreshLiveAsync, quiet: true);
             });
-        },live.Token);
+        },closing.Token);
     }
     private async Task RefreshLiveAsync() { await LoadInventoryAsync(); await LoadCurrentAsync(); }
     private Task OpenOrdersAsync()
@@ -438,10 +471,20 @@ internal sealed class HomeTerminalForm : PosForm
         var grid = HomeTerminalView.Grid(); grid.DataSource = table.ToDataTable(); window.Controls.Add(grid); window.ShowDialog(this);
     }
 
+    private void CheckOrderStore(Guid storeId)
+    {
+        if (pending is not null && pendingStore != storeId)
+            throw new InvalidOperationException("Reconnect to the original store to confirm the unconfirmed order.");
+        if (basket.Count > 0 && draftStore != storeId)
+            throw new InvalidOperationException("Send or remove the original store’s draft before switching stores.");
+    }
+
     private void AddToOrder()
     {
         if(pending is not null) { status.Text = "Retry the unconfirmed order before changing the draft."; return; }
-        if(items.CurrentRow?.DataBoundItem is not HomeStock stock) { status.Text = "Select an item in Availability first."; return; }
+        if(client is null || !items.Enabled || hostInfo is null || items.CurrentRow?.DataBoundItem is not HomeStock stock) { status.Text = "Select an item in Availability first."; return; }
+        if (basket.Count == 0) draftStore = hostInfo.StoreId;
+        if (draftStore != hostInfo.StoreId) { status.Text = "Reconnect to the original store to edit this draft."; return; }
         int index = basket.FindIndex(item => item.Stock.Barcode == stock.Barcode);
         var request = new HomeOrderRequest(index < 0 ? Guid.NewGuid() : basket[index].Request.Id, stock.Barcode, (long)units.Value);
         if(index >= 0) basket[index] = (stock, request); else if(basket.Count < 100) basket.Add((stock, request));
@@ -450,7 +493,9 @@ internal sealed class HomeTerminalForm : PosForm
     }
     private void RefreshBasket()
     {
-        basketGrid.DataSource = basket.Select(item => new { item.Request.Id, Item = item.Stock.Description, item.Request.Units }).ToArray();
+        basketGrid.DataSource = pending is not null && basket.Count == 0
+            ? pending.Select(request => new { request.Id, Item = request.Barcode, request.Units }).ToArray()
+            : basket.Select(item => new { item.Request.Id, Item = item.Stock.Description, item.Request.Units }).ToArray();
         if(basketGrid.Columns["Id"] is DataGridViewColumn id) id.Visible = false;
     }
     private Task RequestOrderAsync()
@@ -485,6 +530,8 @@ internal sealed class HomeTerminalForm : PosForm
     private async Task SubmitAsync()
     {
         _ = Connected;
+        CheckOrderStore(hostInfo?.StoreId ?? throw new InvalidOperationException("Connect to the store first."));
+        if (recoveryError is not null || orderLease is null) throw new InvalidOperationException(recoveryError);
         if(pending is null)
         {
             if(basket.Count == 0) AddToOrder();
@@ -492,15 +539,34 @@ internal sealed class HomeTerminalForm : PosForm
             pending = basket.Select(item => item.Request).ToArray(); pendingStore = hostInfo?.StoreId;
         }
         if(pendingStore is not Guid originalStore || hostInfo?.StoreId != originalStore) throw new InvalidOperationException("Reconnect to the original store to confirm the pending order.");
+        TerminalRecovery.Write(recoveryPath, new PendingOrder(originalStore, pending));
         HomeOrderReceipt[] receipts;
         try { receipts = await Connected.SendBatchAsync(pending, closing.Token); }
         catch(HttpRequestException error) when(error.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict)
-        { pending = null; submit.Text = "Request Order"; throw new InvalidOperationException(error.Message); }
+        {
+            if (IsDisposed) return;
+            ClearPendingOrder();
+            RefreshBasket();
+            throw new InvalidOperationException(error.Message);
+        }
         if(IsDisposed) return;
-        pending = null; basket.Clear(); RefreshBasket(); submit.Text = "Request Order";
+        if (receipts.Length != pending.Length || !receipts.Zip(pending).All(pair =>
+            pair.First is not null && pair.First.Id == pair.Second.Id && pair.First.Barcode == pair.Second.Barcode && pair.First.Units == pair.Second.Units))
+            throw new IOException("The store did not confirm the complete order.");
+        ClearPendingOrder();
+        basket.Clear(); RefreshBasket();
         foreach(var receipt in receipts) knownStatuses[receipt.Id] = receipt.Status;
         status.Text = $"Order received by store: {receipts.Length} items. Waiting for store review.";
         if(sound.Checked) System.Media.SystemSounds.Asterisk.Play();
+    }
+
+    private void ClearPendingOrder()
+    {
+        File.Delete(recoveryPath);
+        pending = null;
+        pendingStore = null;
+        submit.Text = "Request Order";
+        sendOrder.Text = "Send Order";
     }
 
     private Task RunCommandAsync(Func<Task> action)
@@ -527,14 +593,14 @@ internal sealed class HomeTerminalForm : PosForm
             if(!IsDisposed && generation == connectionGeneration)
             { connection.Text = previousState; connection.ForeColor = previousColor; status.Text = error.Message; }
         }
-        catch(Exception error) when(error is HttpRequestException or OperationCanceledException or IOException or JsonException)
+        catch(Exception error) when(error is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException or JsonException)
         {
             if(!IsDisposed && generation == connectionGeneration)
             {
                 SetConnection(client is null ? "Off" : "Disconnected", client is null ? PosView.Muted : PosView.Error);
                 DisableData();
                 status.Text = error.Message + (pending is null ? "" : " Order unconfirmed. Retry sends the same request.");
-                if(pending is not null) submit.Text = "Retry Request";
+                if(pending is not null) submit.Text = sendOrder.Text = "Retry Request";
             }
         }
         finally
@@ -591,7 +657,7 @@ internal sealed class HomeTerminalForm : PosForm
 
     protected override void Dispose(bool disposing)
     {
-        if(disposing && !disposed) { disposed = true; connectionAttempt?.Cancel(); poll.Dispose(); live?.Cancel(); live?.Dispose(); closing.Cancel(); client?.Dispose(); closing.Dispose(); }
+        if(disposing && !disposed) { disposed = true; connectionAttempt?.Cancel(); poll.Dispose(); live?.Dispose(); closing.Cancel(); orderLease?.Dispose(); client?.Dispose(); closing.Dispose(); }
         base.Dispose(disposing);
     }
     private sealed record ReportChoice(RecordReport Kind, string Name) { public override string ToString() => Name; }

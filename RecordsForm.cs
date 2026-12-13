@@ -21,6 +21,7 @@ internal sealed class RecordsForm : PosForm
     private readonly Button details = PosView.Button("Sale &Details", size: 10);
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(6, 8, 3, 3) };
     private readonly Dictionary<RecordReport, (DateOnly Start, DateOnly End, long Offset, bool More)> loaded = [];
+    private (RecordReport Report, DateOnly Start, DateOnly End, long Offset, bool More)? displayed;
     private long offset;
     private bool saving;
     private int reportVersion;
@@ -230,6 +231,7 @@ internal sealed class RecordsForm : PosForm
             next.Enabled = more;
             previous.Enabled = offset > 0;
             if (!cached) { Bind(grid, results, report); loaded[report] = (start, end, offset, more); }
+            displayed = (report, start, end, offset, more);
             status.Text = report switch
             {
                 RecordReport.Totals => "",
@@ -242,9 +244,26 @@ internal sealed class RecordsForm : PosForm
         catch (Exception error) when (error is SqliteException or IOException or HttpRequestException or OperationCanceledException)
         {
             if (IsDisposed || version != reportVersion) return;
+            RestoreNavigation(report, start, end, grid);
             status.Text = "The report could not be read.";
             MessageBox.Show(this, error.Message, "Report Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    private void RestoreNavigation(RecordReport report, DateOnly start, DateOnly end, DataGridView grid)
+    {
+        if (displayed is { } page && page.Report == report && page.Start == start && page.End == end &&
+            grid.DataSource is DataTable)
+        {
+            offset = page.Offset;
+            previous.Enabled = offset > 0;
+            next.Enabled = page.More;
+            return;
+        }
+        offset = 0;
+        previous.Enabled = next.Enabled = false;
+        grid.DataSource = null;
+        details.Enabled = false;
     }
 
     private async Task ViewSale(string saleId, DataRow sale)

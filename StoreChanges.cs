@@ -127,13 +127,39 @@ internal sealed class LocalDataWatch : IDisposable
     public void Dispose() => timer.Dispose();
 }
 
+internal sealed class RemoteChangeWatch : IDisposable
+{
+    private CancellationTokenSource? lifetime;
+    internal Task Completion { get; }
+
+    internal RemoteChangeWatch(HomeTerminalClient client, Action<long> changed, CancellationToken token)
+    {
+        lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Completion = client.WatchChangesAsync(changed, lifetime.Token);
+    }
+
+    public void Dispose()
+    {
+        var source = Interlocked.Exchange(ref lifetime, null);
+        if (source is null) return;
+        source.Cancel();
+        _ = ReleaseAsync(source);
+    }
+
+    private async Task ReleaseAsync(CancellationTokenSource source)
+    {
+        try { await Completion.ConfigureAwait(false); }
+        finally { source.Dispose(); }
+    }
+}
+
 internal static class LiveUi
 {
     internal static void WatchRemoteChanges(this Form form, HomeTerminalClient client, Action<long> changed, CancellationToken token)
     {
-        var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        form.Disposed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };
-        form.Shown += (_, _) => _ = client.WatchChangesAsync(revision => form.PostIfOpen(() => changed(revision)), lifetime.Token);
+        RemoteChangeWatch? watch = null;
+        form.Disposed += (_, _) => watch?.Dispose();
+        form.Shown += (_, _) => watch ??= new RemoteChangeWatch(client, revision => form.PostIfOpen(() => changed(revision)), token);
     }
 
     internal static void PostIfOpen(this Control control, Action action)

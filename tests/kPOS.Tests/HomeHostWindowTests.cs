@@ -19,7 +19,7 @@ public sealed class HomeHostWindowTests
             Product product = data.ListProducts()[0];
             data.SaveInventoryEntry(product.Barcode, data.CurrentBusinessDate(), InventoryEntry.OpeningCount, 8);
             host = Task.Run(() => HomeTerminalHost.StartAsync(path, IPAddress.Loopback, FreePort())).GetAwaiter().GetResult();
-            using var window = new HomeTerminalForm { Opacity = 0, ShowInTaskbar = false };
+            using var window = new HomeTerminalForm(path + ".order.json") { Opacity = 0, ShowInTaskbar = false };
             Exception? failure = null;
             window.Shown += async (_, _) => await Scenario();
             async Task Scenario()
@@ -70,7 +70,20 @@ public sealed class HomeHostWindowTests
                         using var bitmap = new Bitmap(window.Width, window.Height); window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
                         bitmap.Save(Path.Combine(screenshots, "Home Orders.png"));
                     }
+                    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                    var leaving = (HomeTerminalClient)typeof(HomeTerminalForm).GetField("client", flags)!.GetValue(window)!;
+                    var watch = (RemoteChangeWatch)typeof(HomeTerminalForm).GetField("live", flags)!.GetValue(window)!;
                     Click("Disconnect");
+                    await watch.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+                    bool released = false;
+                    for (int attempt = 0; attempt < 50 && !released; attempt++)
+                    {
+                        await Task.Delay(20);
+                        try { await leaving.OverviewAsync("", 0); }
+                        catch (ObjectDisposedException) { released = true; }
+                        catch (OperationCanceledException) { }
+                    }
+                    Assert.IsTrue(released, "Disconnect must dispose the previous client.");
                     Assert.IsTrue(Descendants(window).OfType<Label>().Any(label => label.Text == "● Off"));
                     Assert.IsTrue(Descendants(window).OfType<DataGridView>().Where(grid => grid.DataSource is HomeStock[] or HomeOrderReceipt[]).All(grid => !grid.Enabled));
                 }
@@ -115,6 +128,7 @@ public sealed class HomeHostWindowTests
         finally
         {
             if(host is not null) Task.Run(async () => await host.DisposeAsync()).GetAwaiter().GetResult();
+            File.Delete(path + ".order.json.lock");
             File.Delete(path);
         }
     }

@@ -37,11 +37,16 @@ internal sealed partial class RegisterData
         return result;
     }
 
-    public HomeOrderReceipt[] SubmitHomeOrders(HomeOrderRequest[] requests)
+    internal static void ValidateHomeOrders(HomeOrderRequest[] requests)
     {
-        if (requests is null || requests.Length is < 1 or > 100 || requests.Any(request => request is null) || requests.Select(request => request.Id).Distinct().Count() != requests.Length ||
+        if (requests is null || requests.Length is < 1 or > 100 || requests.Any(request => request is null || request.Id == Guid.Empty || string.IsNullOrWhiteSpace(request.Barcode) || request.Barcode.Length > 100 || request.Units is < 1 or > 999999) || requests.Select(request => request.Id).Distinct().Count() != requests.Length ||
             requests.Select(request => request.Barcode).Distinct(StringComparer.OrdinalIgnoreCase).Count() != requests.Length)
             throw new ArgumentException("Choose between 1 and 100 different items.");
+    }
+
+    public HomeOrderReceipt[] SubmitHomeOrders(HomeOrderRequest[] requests)
+    {
+        ValidateHomeOrders(requests);
         using var transaction = connection.BeginTransaction(deferred: false);
         HomeOrderReceipt[] result = requests.Select(request => SubmitHomeOrder(request, transaction)).ToArray();
         transaction.Commit();
