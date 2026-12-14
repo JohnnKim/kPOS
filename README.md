@@ -1,51 +1,37 @@
 # kPOS
 
-Native Windows point-of-sale and back-office software for independent liquor stores.
+[![Windows build and tests](https://github.com/JohnnKim/kPOS/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/JohnnKim/kPOS/actions/workflows/windows.yml)
+[![Latest release](https://img.shields.io/github/v/release/JohnnKim/kPOS?label=Windows%20x64&color=267e80)](https://github.com/JohnnKim/kPOS/releases/latest)
 
-## Install and update
+kPOS is a Windows point-of-sale system for independent liquor stores. Ring up sales, track inventory by bottle or case, and receive supplier orders. Additional tills share the store register’s data, and managers can check stock and prepare orders from home.
 
-Download **kPOS-Setup.exe** from [GitHub Releases](https://github.com/JohnnKim/kPOS/releases). Setup lets you choose the installation folder and an optional desktop shortcut. The Windows x64 package includes the .NET runtime; a fresh installation does not require an existing database.
+**[Download Windows installer](https://github.com/JohnnKim/kPOS/releases/latest/download/kPOS-Setup.exe)** · [Release notes](https://github.com/JohnnKim/kPOS/releases/latest) · [Register guide](docs/Register.md) · [Report a bug](https://github.com/JohnnKim/kPOS/issues/new/choose)
 
-Launch kPOS from Start or its shortcut. For updates, use **Settings → Updates → Check for Updates → Install and Restart**. Updates remain manual, and kPOS backs up the database before a schema upgrade.
+![kPOS training register showing four sample items, the sale total, and keyboard shortcuts](docs/images/register.png)
 
-The application targets Windows 10 version 1809 or newer. Hardware and Windows 10 acceptance testing are separate from the automated Windows build checks.
+## Set up a register
 
-## Register and catalog
+1. Run **kPOS-Setup.exe** on a 64-bit Windows PC. Choose the installation folder and whether to add a desktop shortcut. Setup includes the .NET runtime. A new store can start without an existing database.
+2. Open **Item Lookup** with **F3** to check stock, or **Catalog** with **F8** to manage products. For an existing LiquorPOS catalog, follow the [import steps](docs/Register.md#import-a-liquorpos-catalog).
+3. Open **Settings → Printer / Drawer**. Start with capture mode to check receipt output before connecting devices.
 
-Scan items or use **Item Lookup** to check availability and current inventory. The register supports quantity changes, case sales, selected-line refunds, discounts, tax exemptions, lottery entries, receipts, and end-of-day closeout. Right-click a sale line for editing actions; keyboard shortcuts are configurable in Settings.
+To update, use **Settings → Updates → Check for Updates → Install and Restart**. Updates are manual. kPOS backs up the database before a schema upgrade.
 
-**Item Catalog** contains product, pricing, supplier, stock, storage, and history details. **Set Promotions** manages dated fixed prices and percentage discounts. **Current promotions** lists active and scheduled offers.
+## Choose a workstation
 
-To import LiquorPOS data, open **Products → Import Data…**, select `inventory.txt` and `vendor.txt`, and confirm the opening stock date. Review any barcode warnings in the import results.
+| Where you work | Open | What you can do |
+| --- | --- | --- |
+| Main store PC | [Register](docs/Register.md) | Sell, manage products and promotions, receive stock, run reports and close the day. |
+| Another checkout lane | [Reports → LAN Connect](docs/Store-Terminals.md) | Use the same register interface with shared prices and stock, plus a local printer and drawer. |
+| Home or office | [Reports → Remote Connection](docs/Home-Terminal.md) | Review sales, check availability, manage orders and download backups. |
 
-## Orders and records
+For either connection, start **Reports → Host Terminal** on the main store PC first. Connected tills need the host online to complete checkout. Card payments are processed on a separate payment terminal.
 
-Open **Activity → Order and Receive** and choose a distributor. Review seven-day or thirty-day sales, then adjust **Order Units** with the arrow keys or on-screen controls. Quantities save as you edit.
+## Reference
 
-**Purchase Order** provides order details, export, and print preview. **Receive Order** records partial or complete deliveries. **Receive from image** uses Tesseract OCR to read invoices for review before posting. **Show hidden orders** restores access to hidden entries in the receiving list.
+- [Keyboard shortcuts and hardware checks](docs/Hardware-Testing.md)
+- [Purchasing, reports and backups](docs/Register.md#order-and-receive-stock)
+- [Build, test and navigate the source](CONTRIBUTING.md)
+- [Open issues](https://github.com/JohnnKim/kPOS/issues) · [Release history](https://github.com/JohnnKim/kPOS/releases)
 
-**Sales Records** provides transaction, closeout, product, price-history, and department reports. Use **Department Gross Profit → Detailed report** for the printable department matrix.
-
-## Connected terminals
-
-**Host Terminal** runs at the store. Additional tills use **LAN Connect** and the main register window. **Remote Connection** provides home/office access to store inventory, catalog, sales records, ordering, and backups. Keep the host and clients on the same version.
-
-- [Store terminal setup and checkout recovery](docs/Store-Terminals.md)
-- [Remote connection setup and network options](docs/Home-Terminal.md)
-- [Receipt printer and cash-drawer testing](docs/Hardware-Testing.md)
-
-## Backups and data location
-
-**Export Backup** can include the database, CSV reports, and saved end-of-day archives. Use **Settings → Data → Change Directory** to move the installation to a new or empty folder after finishing the current sale, exports, and hosting session. The move verifies the copied data before switching locations and retains the original folder as a recovery copy.
-
-## Development and known issues
-
-Use the .NET SDK specified in `global.json` on Windows:
-
-```powershell
-dotnet restore tests/kPOS.Tests --locked-mode
-dotnet build tests/kPOS.Tests -c Release --no-restore -warnaserror
-dotnet test --project tests/kPOS.Tests -c Release --no-build
-```
-
-GitHub Actions builds, tests, and checks the packaged executable before publishing tagged releases. Track outstanding defects in [GitHub Issues](https://github.com/JohnnKim/kPOS/issues); release history is kept in GitHub Releases.
+The app targets Windows 10 version 1809 and later on x64. The automated Windows build runs on Windows Server. Test the intended Windows version, router, printer and drawer before using a live register.

@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a reproducible problem with kPOS.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "This report is public. Remove store records, customer details, pairing keys and payment information before posting."
+  - type: input
+    id: version
+    attributes:
+      label: kPOS version and Windows version
+      placeholder: "Example — kPOS 0.1.2 on Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: workstation
+    attributes:
+      label: Where did it happen?
+      options:
+        - Main register or Host Terminal
+        - LAN checkout
+        - Remote Connection
+        - Installer or updater
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the screen, buttons or keys used and any sample quantities.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional details
+      description: For layout issues, include resolution and display scaling. For device issues, include the model and connection type.

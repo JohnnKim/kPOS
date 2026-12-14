@@ -2,3 +2,13 @@
 [Vv][Ee][Nn][Dd][Oo][Rr].[Tt][Xx][Tt]
 register.db*
 kPOS-store-database.zip
+
+# Local Windows and .NET outputs
+.vs/
+[Bb]in/
+[Oo]bj/
+TestResults/
+artifacts/
+*.user
+*.suo
+*.trx

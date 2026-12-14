@@ -53,7 +53,7 @@ Automatic requests are claimed once per saved sale ID, including recovered LAN c
 5. Test a paid cash sale, card sale, cancelled checkout, refund, explicit C, and R reprint. Confirm one automatic drawer opening, no explicit pulse for reprints, and no payment duplication when a printer is unplugged. Cash-only automatic opening is optional.
 6. Repeat on each LAN till, including reconnect/retry after a lost payment confirmation. Confirm the correct local drawer opens and shared stock/sales remain correct.
 
-Physical opening, paper layout and model compatibility still require the scheduled hardware tests. Software tests cover saved receipts, captured pulse bytes, a real local TCP exchange with a simulated printer, and duplicate-request suppression.
+Physical opening, paper layout and model compatibility still require testing on the actual devices. Software tests cover saved receipts, captured pulse bytes, a real local TCP exchange with a simulated printer, and duplicate-request suppression.
 
 ## Tax components
 
@@ -63,6 +63,6 @@ An upgrade preserves the previously configured combined rate as Base with zero a
 
 ## Implementation references
 
-- [Heartland LiquorPOS 5.3 Quick Reference Guide](https://www.internationalpointofsale.com/LiquorPOS5_3%20QuickReferenceGuide.pdf), sales-entry shortcuts and Finish Sale sequence: F9 opens tender; an enabled receipt and drawer follow recorded tender. The guide documents R, X and C. The store's photos show an older release, so the actual device configuration still needs inspection.
+- [Heartland LiquorPOS 5.3 Quick Reference Guide](https://www.internationalpointofsale.com/LiquorPOS5_3%20QuickReferenceGuide.pdf), sales-entry shortcuts and Finish Sale sequence: F9 opens tender; an enabled receipt and drawer follow recorded tender. The guide documents R, X and C. Confirm the actual device configuration before testing.
 - [Epson ESC/POS ESC p reference](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/esc_lp.html): channel selection and on/off timing in 2 ms units.
 - [Microsoft RAW printing](https://learn.microsoft.com/en-us/windows-hardware/drivers/print/raw-data-type) and [OpenPrinter](https://learn.microsoft.com/en-us/windows/desktop/printdocs/openprinter): Windows queue transport. Printer/driver calls run off the cashier UI thread.
