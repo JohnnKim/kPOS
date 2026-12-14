@@ -106,9 +106,11 @@ internal sealed partial class RegisterData : IDisposable
         transaction.Commit();
     }
 
-    public Product? FindProduct(string code)
+    public Product? FindProduct(string code) => FindProduct(code, null);
+
+    private Product? FindProduct(string code, SqliteTransaction? transaction)
     {
-        using var command = Command($"SELECT {ProductColumns} FROM products WHERE archived = 0 AND (code = $code OR barcode = $code)");
+        using var command = Command($"SELECT {ProductColumns} FROM products WHERE archived = 0 AND (code = $code OR barcode = $code)", transaction);
         command.Parameters.AddWithValue("$code", code);
         using var reader = command.ExecuteReader();
         return reader.Read() ? ReadProduct(reader) : null;

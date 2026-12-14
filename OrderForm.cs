@@ -5,7 +5,7 @@ namespace Kpos;
 
 internal sealed class OrderForm : PosForm
 {
-    private const int MaximumUnits = 999999;
+    private const int MaximumUnits = RegisterData.MaximumOrderUnits;
     private const string UnitsColumn = "Order Units";
     private readonly RegisterData? data;
     private readonly HomeTerminalClient? remote;

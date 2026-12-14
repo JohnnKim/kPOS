@@ -129,20 +129,26 @@ internal static class PurchasingApi
 internal sealed partial class RegisterData
 {
     internal StockSnapshot StockSnapshot(string barcode)
-    {if(FindProduct(barcode)is null)throw new ArgumentException("Item not found.");DateOnly day=CurrentBusinessDate();return new(barcode,day,ReadInventoryEntry(barcode,day,InventoryEntry.OpeningCount),ReadInventoryEntry(barcode,day,InventoryEntry.Received));}
+    {
+        string canonical = FindProduct(barcode)?.Barcode ?? throw new ArgumentException("Item not found.");
+        DateOnly day = CurrentBusinessDate();
+        return new(canonical, day, ReadInventoryEntry(canonical, day, InventoryEntry.OpeningCount),
+            ReadInventoryEntry(canonical, day, InventoryEntry.Received));
+    }
     internal void SetStockChecked(RemoteStockChange request)
     {
-        if(!Enum.IsDefined(request.Kind)||request.Units is <0 or >999999999||FindProduct(request.Barcode)is null)throw new ArgumentException("Check the item and stock quantity.");
+        if(!Enum.IsDefined(request.Kind)||request.Units is <0 or >999999999||string.IsNullOrWhiteSpace(request.Barcode))throw new ArgumentException("Check the item and stock quantity.");
         using var transaction = connection.BeginTransaction(deferred: false);
+        string barcode = FindProduct(request.Barcode, transaction)?.Barcode ?? throw new ArgumentException("Item not found.");
         DateOnly day = OpenBusinessDate(DateOnly.FromDateTime(DateTime.Today), transaction);
         if(request.ExpectedDay is DateOnly expectedDay && expectedDay != day)throw new InvalidOperationException("The business day changed. Reopen the stock entry before saving.");
         string table = InventoryTable(request.Kind);
         using var query = Command($"SELECT units FROM {table} WHERE barcode=$barcode AND business_date=$day", transaction);
-        query.Parameters.AddWithValue("$barcode", request.Barcode); query.Parameters.AddWithValue("$day", Day(day));
+        query.Parameters.AddWithValue("$barcode", barcode); query.Parameters.AddWithValue("$day", Day(day));
         long? current = query.ExecuteScalar() as long?;
         if(current != request.Expected) throw new InvalidOperationException("Stock changed at the store. Review the latest count before saving.");
         using var save = Command($"INSERT INTO {table}(barcode,business_date,units) VALUES($barcode,$day,$units) ON CONFLICT(barcode,business_date) DO UPDATE SET units=excluded.units", transaction);
-        save.Parameters.AddWithValue("$barcode", request.Barcode); save.Parameters.AddWithValue("$day", Day(day)); save.Parameters.AddWithValue("$units", request.Units);
+        save.Parameters.AddWithValue("$barcode", barcode); save.Parameters.AddWithValue("$day", Day(day)); save.Parameters.AddWithValue("$units", request.Units);
         save.ExecuteNonQuery(); transaction.Commit();
     }
 }

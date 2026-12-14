@@ -36,7 +36,7 @@ internal sealed class PurchasingForm : PosForm
     private bool rendering;
     private PurchasingRow[] visibleItems = [];
     private readonly ComboBox period = new() { Width = 125, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly NumericUpDown quantity = new() { Minimum = 0, Maximum = 999999, Width = 100, AccessibleName = "Order quantity" };
+    private readonly NumericUpDown quantity = new() { Minimum = 0, Maximum = RegisterData.MaximumOrderUnits, Width = 100, AccessibleName = "Order quantity" };
     private readonly CheckBox cases = new() { Text = "Cases", AutoSize = true };
     private readonly CheckBox showHidden = new() { Text = "Show hidden orders", AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Button? hideOrder;
@@ -180,7 +180,7 @@ internal sealed class PurchasingForm : PosForm
         };
         period.SelectedIndexChanged += (_, _) => items.Invalidate();
         search.TextChanged+=(_,_)=>RenderItems(); vendor.SelectedIndexChanged+=(_,_)=>{if(!rendering)RenderItems();};vendorOnly.CheckedChanged+=(_,_)=>RenderItems();
-        items.SelectionChanged+=(_,_)=> { if(!rendering&&CurrentItem is PurchasingRow item && item.Product.Barcode!=selectedBarcode) { selectedBarcode=item.Product.Barcode; cases.Checked=false; quantity.Value=Math.Min(quantity.Maximum,item.Draft);draftExpected=item.Draft; } };
+        items.SelectionChanged += (_, _) => { if (!rendering) LoadSelectedDraft(); };
         orders.SelectionChanged+=(_,_)=> { if(!rendering && orders.CurrentRow?.DataBoundItem is OrderDisplay row) { selectedOrder=row.Id; RenderLines(); } };
         Shown+=async(_,_)=>await RunAsync(LoadAsync);
         if(local is not null) _ = new LocalDataWatch(this,local,RequestReload);
@@ -266,7 +266,19 @@ internal sealed class PurchasingForm : PosForm
         int index = Array.FindIndex(visibleItems, item => item.Product.Barcode == selected);
         if (index >= 0 && items.IsHandleCreated) items.CurrentCell = items.Rows[index].Cells["Description"];
         items.Invalidate();
-        rendering=false;if(!quantity.ContainsFocus&&CurrentItem is PurchasingRow selectedItem&&selectedItem.Product.Barcode!=selectedBarcode){selectedBarcode=selectedItem.Product.Barcode;draftExpected=selectedItem.Draft;cases.Checked=selectedItem.Details.Setup?.OrderCases??false;quantity.Value=Math.Min(quantity.Maximum,cases.Checked?selectedItem.Draft/Math.Max(1,selectedItem.Product.UnitsPerCase):selectedItem.Draft);}
+        rendering = false;
+        LoadSelectedDraft();
+    }
+
+    private void LoadSelectedDraft()
+    {
+        if (CurrentItem is not PurchasingRow item || item.Product.Barcode == selectedBarcode) return;
+        selectedBarcode = item.Product.Barcode;
+        draftExpected = item.Draft;
+        int perCase = Math.Max(1, item.Product.UnitsPerCase);
+        // A partial case must round-trip through the editor without losing units.
+        cases.Checked = item.Details.Setup?.OrderCases == true && item.Draft % perCase == 0;
+        quantity.Value = Math.Min(quantity.Maximum, cases.Checked ? item.Draft / perCase : item.Draft);
     }
     private void RenderLines()
     {
@@ -297,7 +309,7 @@ internal sealed class PurchasingForm : PosForm
         using var dialog=new TextFieldsForm("Place Purchase Order",("Order number","PO-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")),("Requested delivery (yyyy-MM-dd, optional)",""),("Notes",""));
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         DateOnly? due=string.IsNullOrWhiteSpace(dialog.Values[1])?null:DateOnly.ParseExact(dialog.Values[1],"yyyy-MM-dd",CultureInfo.InvariantCulture);
-        pending=new(new(Guid.NewGuid(),id,dialog.Values[0],due,dialog.Values[2],draft)); await RetryAsync();
+        pending=new(new(Guid.NewGuid(),id,dialog.Values[0],due,dialog.Values[2],draft, RequireAssignedDistributor: true)); await RetryAsync();
     }
     private async Task RetryAsync()
     {

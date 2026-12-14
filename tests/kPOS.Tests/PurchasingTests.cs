@@ -9,6 +9,36 @@ namespace Kpos.Tests;
 public sealed class PurchasingTests
 {
     [TestMethod]
+    public void OverLimitApprovalStaysPendingUntilDraftHasRoom()
+    {
+        using var data = new RegisterData(":memory:");
+        string barcode = data.FindProduct("101")!.Barcode;
+        data.SaveDraftChecked([new(barcode, 999999)]);
+        var request = data.SubmitHomeOrder(new(Guid.NewGuid(), barcode, 1));
+        Assert.ThrowsExactly<InvalidOperationException>(() => data.ReviewHomeOrder(request.Id, true));
+        Assert.AreEqual(request, data.ReadHomeOrders().Single());
+        data.SaveDraftChecked([new(barcode, 999998, 999999)]);
+        data.ReviewHomeOrder(request.Id, true);
+        Assert.HasCount(0, data.ReadHomeOrders());
+        Assert.AreEqual(999999L, data.ReadPurchasing().Items.Single(x => x.Product.Barcode == barcode).Draft);
+    }
+
+    [TestMethod]
+    public void StockCodeAndBarcodeShareCountsAndConflictChecks()
+    {
+        using var data = new RegisterData(":memory:");
+        var product = data.FindProduct("101")!;
+        var day = data.CurrentBusinessDate();
+        data.SaveInventoryEntry(product.Barcode, day, InventoryEntry.OpeningCount, 12);
+        Assert.AreEqual(data.StockSnapshot(product.Barcode), data.StockSnapshot(product.Code));
+        data.SetStockChecked(new(product.Code, 15, 12, InventoryEntry.OpeningCount, day));
+        data.SetStockChecked(new(product.Code, 4, null, InventoryEntry.Received, day));
+        Assert.AreEqual(new StockSnapshot(product.Barcode, day, 15, 4), data.StockSnapshot(product.Code));
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            data.SetStockChecked(new(product.Barcode, 16, 12, InventoryEntry.OpeningCount, day)));
+    }
+
+    [TestMethod]
     public void MissingPurchaseNotesProduceValidationErrorBeforeWriting()
     {
         using var data = new RegisterData(":memory:");

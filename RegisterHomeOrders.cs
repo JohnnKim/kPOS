@@ -121,7 +121,7 @@ internal sealed partial class RegisterData
             using var current = Command("SELECT units FROM order_draft WHERE barcode = $barcode", transaction);
             current.Parameters.AddWithValue("$barcode", request.Barcode);
             long previousUnits = current.ExecuteScalar() is long units ? units : 0;
-            if (previousUnits > 999999999 - request.Units)
+            if (previousUnits > MaximumOrderUnits - request.Units)
                 throw new InvalidOperationException("This request would exceed the order worksheet's limit. Reduce the existing draft first.");
             using var draft = Command("""
                 INSERT INTO order_draft (barcode, units) VALUES ($barcode, $units)

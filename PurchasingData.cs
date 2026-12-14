@@ -23,6 +23,7 @@ internal sealed record OrderWorksheet(DateOnly Day, OrderItem[] Items, Distribut
 
 internal sealed partial class RegisterData
 {
+    internal const int MaximumOrderUnits = 999999;
     private const int PurchaseOrderVisibilitySchemaVersion = 19;
 
     private void AddPurchasing(SqliteTransaction transaction)
@@ -187,7 +188,7 @@ internal sealed partial class RegisterData
     { using var query = Command("UPDATE purchase_orders SET status='Cancelled' WHERE id=$id AND status IN ('Placed','Part received')"); query.Parameters.AddWithValue("$id", id.ToString("N")); query.ExecuteNonQuery(); }
     internal static void ValidateQuantities(OrderQuantity[] lines, bool allowZero)
     {
-        if(lines is null || lines.Length is < 1 or > 500 || lines.Any(line => line is null || string.IsNullOrWhiteSpace(line.Barcode) || line.Barcode.Length > 100 || line.Units < (allowZero ? 0 : 1) || line.Units > 999999) || lines.Select(line => line.Barcode).Distinct(StringComparer.OrdinalIgnoreCase).Count() != lines.Length)
+        if(lines is null || lines.Length is < 1 or > 500 || lines.Any(line => line is null || string.IsNullOrWhiteSpace(line.Barcode) || line.Barcode.Length > 100 || line.Units < (allowZero ? 0 : 1) || line.Units > MaximumOrderUnits) || lines.Select(line => line.Barcode).Distinct(StringComparer.OrdinalIgnoreCase).Count() != lines.Length)
             throw new ArgumentException("Choose different items and enter quantities up to 999999 selling units.");
         if (lines.Any(line => line.InvoiceUnitCost is decimal cost &&
             (cost < 0 || cost > 999999.99m || decimal.Round(cost, 2) != cost)))

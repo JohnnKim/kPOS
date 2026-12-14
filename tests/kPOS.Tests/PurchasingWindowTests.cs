@@ -5,6 +5,59 @@ namespace Kpos.Tests;
 public sealed class PurchasingWindowTests
 {
     [TestMethod]
+    [DataRow(3, false, 3)]
+    [DataRow(7, false, 7)]
+    [DataRow(8, true, 2)]
+    public void SavingCaseDraftPreservesSellingUnits(int units, bool cases, int displayed)
+    {
+        using var data = new RegisterData(":memory:");
+        var product = data.FindProduct("101")!;
+        Assert.IsNull(data.SaveCatalogProduct(product, product, new(Setup: new(OrderCases: true))));
+        data.SaveDraftChecked([new(product.Barcode, units)]);
+        using var window = OpenWorksheet(data);
+        Controls(window).OfType<TextBox>().Single(x => x.PlaceholderText == "Find an item").Text = "Pale Ale";
+        Application.DoEvents();
+        Assert.AreEqual(cases, Controls(window).OfType<CheckBox>().Single(x => x.Text == "Cases").Checked);
+        Assert.AreEqual((decimal)displayed, Controls(window).OfType<NumericUpDown>().Single(x => x.AccessibleName == "Order quantity").Value);
+        Controls(window).OfType<Button>().Single(x => x.Text == "Save Draft").PerformClick();
+        Assert.AreEqual((long)units, data.ReadPurchasing().Items.Single(x => x.Product == product).Draft);
+    }
+
+    [TestMethod]
+    public void ReassignedVendorDuringConfirmationPreservesDraft()
+    {
+        using var data = new RegisterData(":memory:");
+        var product = data.FindProduct("101")!;
+        long alpha = data.SaveDistributor(null, new("Alpha"));
+        long beta = data.SaveDistributor(null, new("Beta"));
+        data.AssignDistributor(product.Barcode, alpha);
+        data.SaveDraftChecked([new(product.Barcode, 3)]);
+        using var window = OpenWorksheet(data);
+        Controls(window).OfType<ComboBox>().Single(x => x.Items.Cast<object>().Any(i => i.ToString() == "All vendors")).SelectedIndex = 1;
+        bool confirmed = false;
+        window.BeginInvoke(() =>
+        {
+            var dialog = Application.OpenForms.OfType<TextFieldsForm>().Single();
+            data.AssignDistributor(product.Barcode, beta);
+            confirmed = true;
+            dialog.DialogResult = DialogResult.OK;
+        });
+        Controls(window).OfType<Button>().Single(x => x.Text == "Place Vendor Draft").PerformClick();
+        Assert.IsTrue(confirmed);
+        Assert.HasCount(0, data.ReadPurchaseOrders());
+        Assert.AreEqual(3L, data.ReadPurchasing().Items.Single(x => x.Product == product).Draft);
+    }
+
+    private static PurchasingForm OpenWorksheet(RegisterData data)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"kpos-worksheet-{Guid.NewGuid():N}.json");
+        var window = new PurchasingForm(PurchasingSource.Local(data), recoveryFile: file) { Opacity = 0, ShowInTaskbar = false };
+        window.Show();
+        Application.DoEvents();
+        return window;
+    }
+
+    [TestMethod]
     public void OrderWorksheetKeepsDistributorsSeparateAndSavesButtonAndArrowEdits()
     {
         using var data = new RegisterData(":memory:");
