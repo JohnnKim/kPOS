@@ -32,6 +32,8 @@ internal sealed partial class HomeTerminalClient
         PostAsync<OrderContact>("api/v1/purchasing/business", contact, token);
     internal Task<Distributor> SaveOrderDistributorAsync(VendorChange change, CancellationToken token) =>
         PostAsync<Distributor>("api/v1/purchasing/distributor", change, token);
+    internal Task<PurchasingSnapshot> StockBatchAsync(RemoteStockChange[] changes, CancellationToken token = default) =>
+        changes.Length == 1 ? StockAsync(changes[0], token) : PostAsync<PurchasingSnapshot>("api/v1/purchasing/stock/batch", changes, token);
     internal Task<PurchasingSnapshot> StockAsync(RemoteStockChange request, CancellationToken token = default) => PostAsync<PurchasingSnapshot>("api/v1/purchasing/stock", request, token);
     internal Task<PurchasingSnapshot> VendorAsync(VendorChange request, CancellationToken token = default) => PostAsync<PurchasingSnapshot>("api/v1/purchasing/vendor", request, token);
     internal Task<PurchasingSnapshot> AssignVendorAsync(AssignVendor request,CancellationToken token=default)=>PostAsync<PurchasingSnapshot>("api/v1/purchasing/assign",request,token);
@@ -93,8 +95,12 @@ internal static class PurchasingApi
         { ValidateContact(request.Details); data.SaveDistributor(request.Id, request.Details); return data.ReadPurchasing(); }));
         app.MapPost("/api/v1/purchasing/stock", (RemoteStockChange request, HttpContext context) => Write(context, data =>
         {
-            if(!Enum.IsDefined(request.Kind) || request.Units is < 0 or > 999999999 || data.FindProduct(request.Barcode) is null) throw new ArgumentException("Check the stock item and quantity.");
             data.SetStockChecked(request); return data.ReadPurchasing();
+        }));
+        app.MapPost("/api/v1/purchasing/stock/batch", (RemoteStockChange[] changes, HttpContext context) => Write(context, data =>
+        {
+            data.SetStockBatchChecked(changes);
+            return data.ReadPurchasing();
         }));
         app.MapGet("/api/v1/backup", async (HttpContext context) =>
         {
@@ -135,12 +141,26 @@ internal sealed partial class RegisterData
         return new(canonical, day, ReadInventoryEntry(canonical, day, InventoryEntry.OpeningCount),
             ReadInventoryEntry(canonical, day, InventoryEntry.Received));
     }
-    internal void SetStockChecked(RemoteStockChange request)
+    internal void SetStockChecked(RemoteStockChange request) => SetStockBatchChecked([request]);
+
+    internal void SetStockBatchChecked(RemoteStockChange[] changes)
     {
-        if(!Enum.IsDefined(request.Kind)||request.Units is <0 or >999999999||string.IsNullOrWhiteSpace(request.Barcode))throw new ArgumentException("Check the item and stock quantity.");
+        if (changes is not { Length: 1 or 2 } ||
+            changes.Any(x => x is null || !Enum.IsDefined(x.Kind) || x.Units is < 0 or > 999999999 ||
+                string.IsNullOrWhiteSpace(x.Barcode) || x.Barcode != changes[0].Barcode) ||
+            (changes.Length == 2 && changes[0].Kind == changes[1].Kind))
+            throw new ArgumentException("Check the item and stock quantity.");
+
         using var transaction = connection.BeginTransaction(deferred: false);
-        string barcode = FindProduct(request.Barcode, transaction)?.Barcode ?? throw new ArgumentException("Item not found.");
+        string barcode = FindProduct(changes[0].Barcode, transaction)?.Barcode ?? throw new ArgumentException("Item not found.");
         DateOnly day = OpenBusinessDate(DateOnly.FromDateTime(DateTime.Today), transaction);
+        foreach (var change in changes)
+            SaveStockEntry(change, barcode, day, transaction);
+        transaction.Commit();
+    }
+
+    private void SaveStockEntry(RemoteStockChange request, string barcode, DateOnly day, Microsoft.Data.Sqlite.SqliteTransaction transaction)
+    {
         if(request.ExpectedDay is DateOnly expectedDay && expectedDay != day)throw new InvalidOperationException("The business day changed. Reopen the stock entry before saving.");
         string table = InventoryTable(request.Kind);
         using var query = Command($"SELECT units FROM {table} WHERE barcode=$barcode AND business_date=$day", transaction);
@@ -149,6 +169,6 @@ internal sealed partial class RegisterData
         if(current != request.Expected) throw new InvalidOperationException("Stock changed at the store. Review the latest count before saving.");
         using var save = Command($"INSERT INTO {table}(barcode,business_date,units) VALUES($barcode,$day,$units) ON CONFLICT(barcode,business_date) DO UPDATE SET units=excluded.units", transaction);
         save.Parameters.AddWithValue("$barcode", barcode); save.Parameters.AddWithValue("$day", Day(day)); save.Parameters.AddWithValue("$units", request.Units);
-        save.ExecuteNonQuery(); transaction.Commit();
+        save.ExecuteNonQuery();
     }
 }

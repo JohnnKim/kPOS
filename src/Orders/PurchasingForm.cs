@@ -5,19 +5,19 @@ namespace Kpos;
 
 internal sealed record PurchasingSource(Guid StoreId, Func<Task<PurchasingSnapshot>> Load, Func<OrderQuantity[],Task> Draft,
     Func<PlacePurchaseRequest,Task> Place, Func<ReceivePurchaseRequest,Task> Receive, Func<Guid,Task> Cancel,
-    Func<string,Task<StockSnapshot>> Stock, Func<RemoteStockChange,Task> SaveStock, Func<VendorChange,Task> SaveVendor,
+    Func<string,Task<StockSnapshot>> Stock, Func<RemoteStockChange[],Task> SaveStock, Func<VendorChange,Task> SaveVendor,
     Func<string,long,Task> AssignVendor, Func<PurchaseVisibility, Task>? Hide = null)
 {
     internal static PurchasingSource Local(RegisterData data) => new(data.StoreIdentity(), () => Task.FromResult(data.ReadPurchasing()),
         lines => { data.SaveDraftChecked(lines); return Task.CompletedTask; }, request => { data.PlacePurchase(request); return Task.CompletedTask; },
         request => { data.ReceivePurchase(request); return Task.CompletedTask; }, id => { data.CancelPurchase(id); return Task.CompletedTask; },
-        barcode => Task.FromResult(data.StockSnapshot(barcode)), request => { data.SetStockChecked(request); return Task.CompletedTask; },
+        barcode => Task.FromResult(data.StockSnapshot(barcode)), request => { data.SetStockBatchChecked(request); return Task.CompletedTask; },
         request => { data.SaveDistributor(request.Id, request.Details); return Task.CompletedTask; }, (barcode,id) => { data.AssignDistributor(barcode,id); return Task.CompletedTask; },
         change => { data.HidePurchase(change.Id, change.Hidden); return Task.CompletedTask; });
     internal static PurchasingSource Remote(HomeTerminalClient client, Guid id, CancellationToken token) => new(id,
         () => client.PurchasingAsync(token), async lines => { await client.DraftAsync(lines,token); }, async request => { await client.PlaceAsync(request,token); },
         async request => { await client.ReceiveAsync(request,token); }, async order => { await client.CancelPurchaseAsync(order,token); },
-        barcode => client.StockEntryAsync(barcode,token), async request => { await client.StockAsync(request,token); },
+        barcode => client.StockEntryAsync(barcode,token), async request => { await client.StockBatchAsync(request,token); },
         async request => { await client.VendorAsync(request,token); }, async (barcode,vendor) => { await client.AssignVendorAsync(new(barcode,vendor),token); },
         async change => { await client.HidePurchaseAsync(change, token); });
 }
@@ -270,9 +270,9 @@ internal sealed class PurchasingForm : PosForm
         LoadSelectedDraft();
     }
 
-    private void LoadSelectedDraft()
+    private void LoadSelectedDraft(bool force = false)
     {
-        if (CurrentItem is not PurchasingRow item || item.Product.Barcode == selectedBarcode) return;
+        if (CurrentItem is not PurchasingRow item || (!force && item.Product.Barcode == selectedBarcode)) return;
         selectedBarcode = item.Product.Barcode;
         draftExpected = item.Draft;
         int perCase = Math.Max(1, item.Product.UnitsPerCase);
@@ -295,8 +295,17 @@ internal sealed class PurchasingForm : PosForm
     {
         CheckPending(); var item=CurrentItem??throw new InvalidOperationException("Select an item.");
         long units=(long)quantity.Value*(cases.Checked?Math.Max(1,item.Product.UnitsPerCase):1);
-        try { await source.Draft([new(item.Product.Barcode,units,draftExpected)]);draftExpected=units; }
-        catch(Exception error) when(error is InvalidOperationException || error is HttpRequestException { StatusCode:System.Net.HttpStatusCode.Conflict }) { await LoadAsync();draftExpected=CurrentItem?.Draft??0;throw; }
+        try
+        {
+            await source.Draft([new(item.Product.Barcode, units, draftExpected)]);
+            if (selectedBarcode == item.Product.Barcode) draftExpected = units;
+        }
+        catch (Exception error) when (error is InvalidOperationException or HttpRequestException { StatusCode: System.Net.HttpStatusCode.Conflict })
+        {
+            await LoadAsync();
+            if (selectedBarcode == item.Product.Barcode) LoadSelectedDraft(force: true);
+            throw;
+        }
         await LoadAsync();
     }
     private async Task AssignAsync()
@@ -374,13 +383,15 @@ internal sealed class PurchasingForm : PosForm
         CheckPending(); var item=CurrentItem??throw new ArgumentException("Select an item."); var stock=await source.Stock(item.Product.Barcode);
         using var dialog=new TextFieldsForm("Stock Count / Delivery",("Opening count today",stock.Opening?.ToString()??""),("Total received today",stock.Received?.ToString()??""));
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+        var changes = new List<RemoteStockChange>();
         for(int index=0;index<2;index++)
         {
             long? before=index==0?stock.Opening:stock.Received;
             if(dialog.Values[index].Trim()==(before?.ToString()??""))continue;
             if(!long.TryParse(dialog.Values[index],out long value)||value<0)throw new ArgumentException("Enter nonnegative whole units; leave unchanged fields as they are.");
-            await source.SaveStock(new(item.Product.Barcode,value,before,index==0?InventoryEntry.OpeningCount:InventoryEntry.Received,stock.Day));
+            changes.Add(new(stock.Barcode, value, before, index == 0 ? InventoryEntry.OpeningCount : InventoryEntry.Received, stock.Day));
         }
+        if (changes.Count > 0) await source.SaveStock(changes.ToArray());
         await LoadAsync();
     }
     private async Task VendorAsync(bool edit)

@@ -135,7 +135,7 @@ internal sealed class CheckoutForm : PosForm
 
             bool valid = Sale.TryParseMoney(amount.Text, out decimal received);
             payment = new Payment(PaymentMethod.Cash, received);
-            return valid && received >= totals.Total;
+            return valid && received >= totals.Total && received <= Payment.MaximumTender;
         }
 
         void RefreshPayment()
@@ -154,7 +154,9 @@ internal sealed class CheckoutForm : PosForm
             feedback.ForeColor = !unlocked || valid ? PosView.Muted : PosView.Error;
             if (!unlocked)
                 feedback.Text = "Confirm the item count to unlock payment.";
-            else if (totals.Total == 0)
+            else if (payment.Received > Payment.MaximumTender)
+                feedback.Text = $"Cash received cannot exceed {Sale.Money(Payment.MaximumTender)}.";
+            else if (totals.Total == 0 && valid)
                 feedback.Text = "No payment due. Press Enter to finish.";
             else if (!amountEdited)
                 feedback.Text = totals.Lottery > 0 ? "Press Enter after debit approval." : "Press Enter after terminal approval.";

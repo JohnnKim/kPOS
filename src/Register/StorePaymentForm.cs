@@ -75,8 +75,8 @@ internal sealed class StorePaymentForm : PosForm
                 if(quote.RequireItemCount && (!long.TryParse(count.Text, out long counted) || counted != expected))
                 { status.Text = "Confirm the correct item count before recording payment."; count.Focus(); return; }
                 decimal paid = quote.Totals.Total;
-                if(method == PaymentMethod.Cash && quote.Totals.Total >= 0 && (!Sale.TryParseMoney(received.Text, out paid) || paid < quote.Totals.Total || paid > 999999999.99m))
-                { status.Text = "Enter cash received at least equal to the total."; return; }
+                if(method == PaymentMethod.Cash && quote.Totals.Total >= 0 && (!Sale.TryParseMoney(received.Text, out paid) || paid < quote.Totals.Total || paid > Payment.MaximumTender))
+                { status.Text = $"Enter cash between {Sale.Money(quote.Totals.Total)} and {Sale.Money(Payment.MaximumTender)}."; return; }
                 fixedCommit = new(quote.TerminalId, quote.Id, new(method, paid), expected);
             }
             SetBusy(true);

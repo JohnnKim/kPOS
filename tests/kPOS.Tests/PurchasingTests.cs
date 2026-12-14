@@ -9,6 +9,30 @@ namespace Kpos.Tests;
 public sealed class PurchasingTests
 {
     [TestMethod]
+    public async Task RemoteStockEditRollsBackBothFieldsOnConflict()
+    {
+        using var store = new StoreCheckoutTests.Fixture();
+        var product = store.Data.FindProduct("101")!;
+        await using var host = await HomeTerminalHost.StartAsync(store.Path, IPAddress.Loopback, StoreCheckoutTests.Port(), checkoutEnabled: true);
+        using var remote = new HomeTerminalClient(host.Url, host.Token, host.Fingerprint);
+        using var till = new HomeTerminalClient(host.Url, host.StoreToken, host.Fingerprint);
+        var day = store.Data.CurrentBusinessDate();
+        RemoteStockChange[] changes = [
+            new(product.Barcode, 15, null, InventoryEntry.OpeningCount, day),
+            new(product.Barcode, 5, null, InventoryEntry.Received, day)
+        ];
+        var denied = await Assert.ThrowsAsync<HttpRequestException>(() => till.StockBatchAsync(changes));
+        Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+        store.Data.SaveInventoryEntry(product.Barcode, day, InventoryEntry.Received, 3);
+        var conflict = await Assert.ThrowsAsync<HttpRequestException>(() => remote.StockBatchAsync(changes));
+        Assert.AreEqual(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.AreEqual(new StockSnapshot(product.Barcode, day, null, 3), store.Data.StockSnapshot(product.Barcode));
+        changes[1] = changes[1] with { Expected = 3 };
+        await remote.StockBatchAsync(changes);
+        Assert.AreEqual(new StockSnapshot(product.Barcode, day, 15, 5), store.Data.StockSnapshot(product.Barcode));
+    }
+
+    [TestMethod]
     public void OverLimitApprovalStaysPendingUntilDraftHasRoom()
     {
         using var data = new RegisterData(":memory:");

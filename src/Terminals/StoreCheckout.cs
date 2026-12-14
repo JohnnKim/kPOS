@@ -97,7 +97,7 @@ internal sealed partial class RegisterData
     internal StoreReceipt CommitStoreSale(StoreCommit request)
     {
         if(request is null || request.TerminalId == Guid.Empty || request.QuoteId == Guid.Empty || !Enum.IsDefined(request.Payment.Method) ||
-            decimal.Round(request.Payment.Received, 2) != request.Payment.Received || request.Payment.Received is < -999999999.99m or > 999999999.99m)
+            decimal.Round(request.Payment.Received, 2) != request.Payment.Received || request.Payment.Received is < -Payment.MaximumTender or > Payment.MaximumTender)
             throw new ArgumentException("Check the checkout confirmation and payment amount.");
         string canonical = FormattableString.Invariant($"{request.TerminalId:N}|{request.QuoteId:N}|{(int)request.Payment.Method}|{Cents(request.Payment.Received)}|{request.ItemCount}");
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));

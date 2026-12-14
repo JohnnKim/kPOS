@@ -9,6 +9,24 @@ namespace Kpos.Tests;
 public sealed class WorkstationWindowTests
 {
     [TestMethod]
+    public void CheckoutRejectsBarcodeSizedCashTender()
+    {
+        using var data = new RegisterData(":memory:");
+        var sale = new Sale();
+        sale.Add(data.FindProduct("101")!, false);
+        using var window = new CheckoutForm(sale, sale.GetTotals(0m), 5, _ => { }, maximize: false) { Opacity = 0 };
+        window.Show();
+        var amount = Descendants(window).OfType<TextBox>().Single(x => x.AccessibleName == "Amount received");
+        var complete = Descendants(window).OfType<Button>().Single(x => x.Text == "&Complete Sale");
+        amount.Text = "850162008310";
+        Assert.IsFalse(complete.Enabled);
+        Assert.AreEqual(0m, window.ChangeDue);
+        amount.Text = "20";
+        Assert.IsTrue(complete.Enabled);
+        Assert.AreEqual(8.01m, window.ChangeDue);
+    }
+
+    [TestMethod]
     public void CombinedSalesTaxAndItemSizesRemainVisibleInTheSaleAndBothCheckouts()
     {
         using var data = new RegisterData(":memory:");

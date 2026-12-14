@@ -5,6 +5,53 @@ namespace Kpos.Tests;
 public sealed class PurchasingWindowTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void StockDialogNeverAppliesHalfAnEdit(bool concurrentDelivery)
+    {
+        using var data = new RegisterData(":memory:");
+        string barcode = data.FindProduct("101")!.Barcode;
+        using var window = OpenWorksheet(data);
+        Controls(window).OfType<TextBox>().Single(x => x.PlaceholderText == "Find an item").Text = "Pale Ale";
+        bool confirmed = false;
+        window.BeginInvoke(() =>
+        {
+            var dialog = Application.OpenForms.OfType<TextFieldsForm>().Single();
+            var fields = Controls(dialog).OfType<TextBox>();
+            fields.Single(x => x.AccessibleName == "Opening count today").Text = "15";
+            fields.Single(x => x.AccessibleName == "Total received today").Text = concurrentDelivery ? "5" : "bad";
+            if (concurrentDelivery)
+                data.SaveInventoryEntry(barcode, data.CurrentBusinessDate(), InventoryEntry.Received, 3);
+            confirmed = true;
+            dialog.DialogResult = DialogResult.OK;
+        });
+        Controls(window).OfType<Button>().Single(x => x.Text == "Stock Count / Delivery").PerformClick();
+        Assert.IsTrue(confirmed);
+        Assert.IsNull(data.StockSnapshot(barcode).Opening);
+        Assert.AreEqual(concurrentDelivery ? 3L : (long?)null, data.StockSnapshot(barcode).Received);
+    }
+
+    [TestMethod]
+    public void RepeatedSaveAfterDraftConflictPreservesOtherTerminalQuantity()
+    {
+        using var data = new RegisterData(":memory:");
+        string barcode = data.FindProduct("101")!.Barcode;
+        using var window = OpenWorksheet(data);
+        Controls(window).OfType<TextBox>().Single(x => x.PlaceholderText == "Find an item").Text = "Pale Ale";
+        var quantity = Controls(window).OfType<NumericUpDown>().Single(x => x.AccessibleName == "Order quantity");
+        var save = Controls(window).OfType<Button>().Single(x => x.Text == "Save Draft");
+        quantity.Value = 2;
+        data.SaveDraftChecked([new(barcode, 9, 0)]);
+        save.PerformClick();
+        save.PerformClick();
+        Assert.AreEqual(9L, data.ReadPurchasing().Items.Single(x => x.Product.Barcode == barcode).Draft);
+        Assert.AreEqual(9m, quantity.Value);
+        quantity.Value = 4;
+        save.PerformClick();
+        Assert.AreEqual(4L, data.ReadPurchasing().Items.Single(x => x.Product.Barcode == barcode).Draft);
+    }
+
+    [TestMethod]
     [DataRow(3, false, 3)]
     [DataRow(7, false, 7)]
     [DataRow(8, true, 2)]

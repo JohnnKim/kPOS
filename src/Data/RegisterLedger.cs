@@ -7,7 +7,10 @@ namespace Kpos;
 
 internal enum PaymentMethod { Card, Cash }
 
-internal readonly record struct Payment(PaymentMethod Method, decimal Received);
+internal readonly record struct Payment(PaymentMethod Method, decimal Received)
+{
+    internal const decimal MaximumTender = 999999999.99m;
+}
 
 internal enum RecordReport { Totals, Sales, SaleLines, ItemTotals, PriceHistory, Products, LotterySales, Closeout, Expenses, TerminalSales }
 
