@@ -165,6 +165,8 @@ internal sealed partial class RegisterData
         foreach(var line in request.Lines)
         {
             PurchaseLine item = order.Lines.SingleOrDefault(item => item.Product.Barcode == line.Barcode) ?? throw new ArgumentException("This item is not on the order.");
+            if (line.Expected is long reviewed && reviewed != item.Received)
+                throw new InvalidOperationException("Received quantities changed at another terminal. Review the order before posting this delivery.");
             if(line.Units > item.Remaining) throw new ArgumentException("Received units cannot exceed the outstanding order quantity.");
             if (line.InvoiceUnitCost is decimal invoiceCost)
             {

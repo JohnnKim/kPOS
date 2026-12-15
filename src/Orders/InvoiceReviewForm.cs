@@ -83,7 +83,7 @@ internal sealed class InvoiceReviewForm : PosForm
             }
             if (previous != null && previous.InvoiceUnitCost != price)
             { hint.Text = "This item already has a different cost on the receipt. Receive this line separately."; return; }
-            confirmed[line.Product.Barcode] = new(line.Product.Barcode, already + count, InvoiceUnitCost: price);
+            confirmed[line.Product.Barcode] = new(line.Product.Barcode, already + count, Expected: line.Received, InvoiceUnitCost: price);
             Advance();
         };
         product.SelectedIndexChanged += (_, _) => ShowMatch();
@@ -100,18 +100,23 @@ internal sealed class InvoiceReviewForm : PosForm
 
     internal static (int Item, long? Units, decimal? Cost, bool CostNeedsReview) ParseLine(string text, PurchaseLine[] lines)
     {
-        var tokens = Regex.Matches(text, @"[\p{L}\p{N}-]+").Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Capture the entire token first: a word boundary can accept only the prefix of
+        // 1,000 or 12.345. Validate grouping and precision before accepting a value.
+        var quantity = Regex.Match(text, @"\b(?:qty|units)(?!\p{L})\s*[:=]?\s*(\S+)", RegexOptions.IgnoreCase);
+        var price = Regex.Match(text, @"\b(?:unit\s*(?:price|cost)|each|ea)(?!\p{L})\s*[:=]?\s*\$?\s*(\S+)", RegexOptions.IgnoreCase);
+        // Common invoice suffix: quantity, unit price, and optional extended amount.
+        var suffix = Regex.Match(text, @"(?:^|\s)([0-9.,+-]+)\s+\$?([0-9.,+-]*\.[0-9.,+-]+)(?:\s+\$?[0-9.,+-]+)?\s*$");
+        // A quantity or part of a price can be identical to a short item code.
+        var identity = text.ToCharArray();
+        foreach (var field in new[] { quantity, price, suffix })
+            if (field.Success) Array.Fill(identity, ' ', field.Index, field.Length);
+        string itemText = new(identity);
+        var tokens = Regex.Matches(itemText, @"[\p{L}\p{N}-]+").Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var matches = Enumerable.Range(0, lines.Length).Where(i => tokens.Contains(lines[i].Product.Barcode)
             || tokens.Contains(lines[i].Product.Code) || tokens.Contains(lines[i].VendorCode)).ToArray();
         if (matches.Length == 0)
             matches = Enumerable.Range(0, lines.Length).Where(i => lines[i].Product.Description.Length > 0 &&
-                text.Contains(lines[i].Product.Description, StringComparison.OrdinalIgnoreCase)).ToArray();
-        // Capture the entire token first: a word boundary can accept only the prefix of
-        // 1,000 or 12.345. Validate grouping and precision before accepting a value.
-        var quantity = Regex.Match(text, @"\b(?:qty|units)\s*[:=]?\s*(\S+)", RegexOptions.IgnoreCase);
-        var price = Regex.Match(text, @"\b(?:unit\s*(?:price|cost)|each|ea)\s*[:=]?\s*\$?\s*(\S+)", RegexOptions.IgnoreCase);
-        // Common invoice suffix: quantity, unit price, and optional extended amount.
-        var suffix = Regex.Match(text, @"(?:^|\s)([0-9.,+-]+)\s+\$?([0-9.,+-]*\.[0-9.,+-]+)(?:\s+\$?[0-9.,+-]+)?\s*$");
+                itemText.Contains(lines[i].Product.Description, StringComparison.OrdinalIgnoreCase)).ToArray();
         string qty = quantity.Success ? quantity.Groups[1].Value : suffix.Groups[1].Value;
         string each = price.Success ? price.Groups[1].Value : suffix.Groups[2].Value;
         const string integer = @"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)";

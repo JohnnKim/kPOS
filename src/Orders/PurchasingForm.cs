@@ -367,11 +367,11 @@ internal sealed class PurchasingForm : PosForm
         var item=order.Lines.Single(line=>line.Product.Barcode==barcode); if(item.Remaining<=0)throw new ArgumentException("This line has already been received.");
         using var entry=new NumberEntryForm("Receive Item","Selling units received",item.Remaining,1,item.Remaining,0,_=>"");
         if(entry.ShowDialog(this)!=DialogResult.OK)return;
-        pending=new(Receive:new(Guid.NewGuid(),order.Id,[new(barcode,(long)entry.Value)])); await RetryAsync();
+        pending=new(Receive:new(Guid.NewGuid(),order.Id,[new(barcode, (long)entry.Value, Expected: item.Received)])); await RetryAsync();
     }
     private async Task ReceiveAllAsync()
     {
-        CheckPending(); var order=CurrentOrder??throw new ArgumentException("Select a purchase order."); var remaining=order.Lines.Where(line=>line.Remaining>0).Select(line=>new OrderQuantity(line.Product.Barcode,line.Remaining)).ToArray();
+        CheckPending(); var order=CurrentOrder??throw new ArgumentException("Select a purchase order."); var remaining=order.Lines.Where(line=>line.Remaining>0).Select(line=>new OrderQuantity(line.Product.Barcode, line.Remaining, Expected: line.Received)).ToArray();
         if(remaining.Length==0)throw new ArgumentException("Nothing remains to receive.");
         if(MessageBox.Show(this,"Receive all remaining items and add them to store inventory?","Receive Order",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button1)!=DialogResult.Yes)return;
         pending=new(Receive:new(Guid.NewGuid(),order.Id,remaining)); await RetryAsync();

@@ -12,6 +12,7 @@ public sealed class InvoiceAndSalesCountTests
     [DataRow("080686009269 3 2.50 7.50", 3L, "2.50")]
     [DataRow("units=12 each $0.01", 12L, "0.01")]
     [DataRow("qty 3 ea 2", 3L, "2")]
+    [DataRow("Eagle qty3 ea2.50", 3L, "2.50")]
     public void InvoiceReadsWholeGroupedNumbers(string text, long units, string cost)
     {
         var parsed = InvoiceReviewForm.ParseLine(text, []);

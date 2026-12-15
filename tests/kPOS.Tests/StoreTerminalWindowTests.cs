@@ -8,6 +8,29 @@ namespace Kpos.Tests;
 public sealed class StoreTerminalWindowTests
 {
     [TestMethod]
+    [DataRow("{}")]
+    [DataRow("null")]
+    [DataRow("{\"Quote\":null,\"Commit\":null}")]
+    public void IncompletePendingCheckoutLocksTillWithoutChangingRecovery(string json)
+    {
+        string root = Directory.CreateTempSubdirectory("kpos-invalid-checkout-").FullName;
+        try
+        {
+            string path = Path.Combine(root, "station.json");
+            File.WriteAllText(path + ".pending.json", json);
+            using var data = new RegisterData(":memory:");
+            using var register = new RegisterForm(data, new RegisterFolders(root));
+            using var till = new StoreTerminalForm(register, path);
+            Assert.IsTrue(till.Active);
+            Assert.IsFalse(till.CanScan);
+            StringAssert.Contains(till.Status, "recovery");
+            Assert.AreEqual(json, File.ReadAllText(path + ".pending.json"));
+            Assert.IsFalse(File.Exists(path));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]

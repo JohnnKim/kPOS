@@ -69,7 +69,13 @@ internal sealed class StoreTerminalForm : PosForm
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(this.profilePath))!);
             lease = new FileStream(this.profilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            pending = TerminalRecovery.Read<PendingStoreCheckout>(PendingPath);
+            var restored = TerminalRecovery.Read<PendingStoreCheckout>(PendingPath);
+            if (restored is not null &&
+                (restored.StoreId == Guid.Empty || restored.Quote is not { Lines.Length: > 0 } quote ||
+                 quote.Id == Guid.Empty || quote.SaleId == Guid.Empty || restored.Commit is null ||
+                 quote.Lines.Any(line => line?.Product is null || line.Quantity is 0 or < -100 or > 100)))
+                throw new InvalidDataException("The pending checkout is incomplete. Keep the file for recovery.");
+            pending = restored;
             hardware = TerminalRecovery.Read<HardwareSettings>(this.profilePath + ".hardware.json") ?? new();
             profile = TerminalRecovery.Read<StoreTerminalProfile>(this.profilePath) ?? new(pending?.Quote.TerminalId ?? Guid.NewGuid(), Environment.MachineName);
             if(profile.Id == Guid.Empty || pending is not null && (pending.Quote.TerminalId != profile.Id || pending.Commit.TerminalId != profile.Id || pending.Quote.Id != pending.Commit.QuoteId))
@@ -81,8 +87,8 @@ internal sealed class StoreTerminalForm : PosForm
             if(pending is not null)
             { Active = true; sale = Sale.FromLines(pending.Quote.Lines, pending.Quote.TaxExempt); saleId = pending.Quote.SaleId; ticketStoreId = pending.StoreId; url.Text = pending.StoreUrl; feedback.Text = "Unconfirmed checkout restored. Connect to the original store, then Retry Confirmation. Do not take payment again."; }
         }
-        catch(Exception error) when(error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        { Active = true; profileFailed = true; feedback.Text = "This terminal is already open or its recovery files cannot be read. " + error.Message; }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
+        { pending = null; Active = true; profileFailed = true; feedback.Text = "This terminal is already open or its recovery files cannot be read. " + error.Message; }
 
         var paste = PosView.Button("Paste Store Pairing", size: 11);
         paste.Click += (_, _) => { try { TerminalPairing.Paste(Clipboard.GetText(), true, url, pin, key); } catch(ArgumentException error) { feedback.Text = error.Message; } };

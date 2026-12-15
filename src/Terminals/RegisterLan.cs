@@ -22,7 +22,7 @@ internal sealed partial class RegisterForm
             if (File.Exists(path + ".pending.json") || TerminalRecovery.Read<StoreTerminalProfile>(path)?.UseLan == true)
                 ConfigureLan(path);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         { ConfigureLan(path); }
     }
 
