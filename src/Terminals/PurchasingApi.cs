@@ -1,3 +1,6 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -42,12 +45,33 @@ internal sealed partial class HomeTerminalClient
     {
         using var response = await http.GetAsync("api/v1/backup", HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+        await SaveDownloadedBackupAsync(response.Content, destination, token).ConfigureAwait(false);
+    }
+
+    internal static async Task SaveDownloadedBackupAsync(HttpContent content, string destination, CancellationToken token)
+    {
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             await using(var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await response.Content.CopyToAsync(file, token).ConfigureAwait(false);
-            System.IO.Compression.ZipFile.OpenRead(temporary).Dispose();
+                await content.CopyToAsync(file, token).ConfigureAwait(false);
+            using (var zip = ZipFile.OpenRead(temporary))
+            {
+                var databases = zip.Entries.Where(e => e.FullName == "Database/register.db").ToArray();
+                var manifests = zip.Entries.Where(e => e.FullName == "manifest.json").ToArray();
+                if (databases.Length != 1 || databases[0].Length == 0 || manifests.Length != 1)
+                    throw new InvalidDataException("The downloaded backup is missing a unique database or manifest.");
+                using var manifest = manifests[0].Open();
+                using var json = await JsonDocument.ParseAsync(manifest, cancellationToken: token).ConfigureAwait(false);
+                if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                    !json.RootElement.TryGetProperty("sha256", out var checksum) || checksum.ValueKind != JsonValueKind.String)
+                    throw new InvalidDataException("The backup has no database checksum.");
+                using var database = databases[0].Open();
+                byte[] hash = await SHA256.HashDataAsync(database, token).ConfigureAwait(false);
+                if (!string.Equals(Convert.ToHexString(hash), checksum.GetString(), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The backup database failed verification. Download it again.");
+            }
+            token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, true);
         }
         finally { File.Delete(temporary); }

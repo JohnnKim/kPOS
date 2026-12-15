@@ -9,10 +9,17 @@ internal sealed partial class RegisterData : IDisposable
     private const string ProductColumns = "code, barcode, description, size, unit_cents, units_per_case, case_cents, taxable";
     private readonly SqliteConnection connection;
     public string DatabasePath { get; }
+    internal static void RejectEmptyDatabase(string path)
+    {
+        if (path != ":memory:" && File.Exists(path) && new FileInfo(path).Length == 0)
+            throw new InvalidDataException($"The existing register database is empty. Check the data folder or restore a verified backup before continuing.\n{path}");
+    }
+
     public RegisterData(string databasePath) : this(databasePath, readOnly: false) { }
 
     private RegisterData(string databasePath, bool readOnly, bool initialize = true)
     {
+        RejectEmptyDatabase(databasePath);
         DatabasePath = databasePath;
         connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {

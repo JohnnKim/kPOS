@@ -62,8 +62,12 @@ internal sealed class RegisterFolders(string root)
 
     public void BackUpBeforeSchemaUpgrade()
     {
-        if (!File.Exists(Database) || RegisterData.ReadSchemaVersion(Database) >= RegisterData.SchemaVersion)
-            return;
+        if (!File.Exists(Database)) return;
+        RegisterData.RejectEmptyDatabase(Database);
+        long version = RegisterData.ReadSchemaVersion(Database);
+        if (version > RegisterData.SchemaVersion)
+            throw new InvalidDataException("This register database requires a newer version of kPOS.");
+        if (version == RegisterData.SchemaVersion) return;
 
         string path = Path.Combine(Backups, $"before-upgrade-{DateTime.Now:yyyy-MM-dd_HHmmssfff}.zip");
         RegisterData.ExportBackup(Database, path);

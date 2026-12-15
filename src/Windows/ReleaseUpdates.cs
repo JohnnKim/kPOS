@@ -6,7 +6,9 @@ using System.Text.Json.Serialization;
 
 namespace Kpos;
 
-internal readonly record struct ReleaseVersion(Version Number, int Preview) : IComparable<ReleaseVersion>
+internal enum ReleaseStage { Preview, Candidate, Stable }
+
+internal readonly record struct ReleaseVersion(Version Number, ReleaseStage Stage, int Sequence) : IComparable<ReleaseVersion>
 {
     public static bool TryParse(string? value, out ReleaseVersion version)
     {
@@ -19,20 +21,32 @@ internal readonly record struct ReleaseVersion(Version Number, int Preview) : IC
             number.Build < 0 || number.Revision >= 0)
             return false;
 
-        int preview = int.MaxValue;
-        if (parts.Length == 2 && (!parts[1].StartsWith("preview.", StringComparison.Ordinal) ||
-            !int.TryParse(parts[1].AsSpan(8), out preview) || preview <= 0 || preview == int.MaxValue))
-            return false;
+        ReleaseStage stage = ReleaseStage.Stable;
+        int sequence = 0;
+        if (parts.Length == 2)
+        {
+            var suffix = parts[1].Split('.');
+            if (suffix.Length != 2 || suffix[0] is not ("preview" or "rc") ||
+                suffix[1].StartsWith('0') || !suffix[1].All(char.IsAsciiDigit) ||
+                !int.TryParse(suffix[1], out sequence))
+                return false;
+            stage = suffix[0] == "rc" ? ReleaseStage.Candidate : ReleaseStage.Preview;
+        }
 
-        version = new ReleaseVersion(number, preview);
+        version = new ReleaseVersion(number, stage, sequence);
         return true;
     }
 
     public int CompareTo(ReleaseVersion other)
     {
         int comparison = Number.CompareTo(other.Number);
-        return comparison == 0 ? Preview.CompareTo(other.Preview) : comparison;
+        if (comparison == 0)
+            comparison = Stage.CompareTo(other.Stage);
+        return comparison == 0 ? Sequence.CompareTo(other.Sequence) : comparison;
     }
+
+    public bool AcceptsUpdate(ReleaseVersion candidate, bool prerelease) =>
+        candidate.Stage >= Stage && !(Stage == ReleaseStage.Stable && prerelease) && candidate.CompareTo(this) > 0;
 
     public static string RunningVersion => (Assembly.GetExecutingAssembly()
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
@@ -77,7 +91,8 @@ internal static class ReleaseUpdates
         foreach (var release in releases ?? [])
         {
             if (release.Draft || release.Tag is not string tag || !tag.StartsWith('v') ||
-                !ReleaseVersion.TryParse(tag, out ReleaseVersion candidate) || candidate.CompareTo(selected) <= 0)
+                !ReleaseVersion.TryParse(tag, out ReleaseVersion candidate) ||
+                !running.AcceptsUpdate(candidate, release.Prerelease) || candidate.CompareTo(selected) <= 0)
                 continue;
 
             string name = $"kPOS-{tag[1..]}-win-x64.zip";
@@ -147,6 +162,7 @@ internal static class ReleaseUpdates
     private sealed record GitHubRelease(
         [property: JsonPropertyName("tag_name")] string? Tag,
         [property: JsonPropertyName("draft")] bool Draft,
+        [property: JsonPropertyName("prerelease")] bool Prerelease,
         [property: JsonPropertyName("assets")] GitHubAsset[]? Assets);
 
     private sealed record GitHubAsset(

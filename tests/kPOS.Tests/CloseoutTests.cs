@@ -191,6 +191,24 @@ public sealed class CloseoutTests
     }
 
     [TestMethod]
+    public void CandidatesUpgradePreviewsWithoutReachingStableRegisters()
+    {
+        Assert.IsTrue(ReleaseVersion.TryParse("0.1.2", out var installed));
+        Assert.IsTrue(ReleaseVersion.TryParse("0.1.3-preview.10", out var preview));
+        Assert.IsTrue(ReleaseVersion.TryParse("v0.1.3-rc.1+commit", out var first));
+        Assert.IsTrue(ReleaseVersion.TryParse("0.1.3-rc.10", out var tenth));
+        Assert.IsTrue(ReleaseVersion.TryParse("0.1.3", out var stable));
+        Assert.IsTrue(preview.AcceptsUpdate(first, true));
+        Assert.IsTrue(first.AcceptsUpdate(tenth, true));
+        Assert.IsTrue(tenth.AcceptsUpdate(stable, false));
+        Assert.IsFalse(installed.AcceptsUpdate(first, false));
+        Assert.IsFalse(installed.AcceptsUpdate(stable, true));
+        Assert.IsTrue(installed.AcceptsUpdate(stable, false));
+        Assert.IsFalse(ReleaseVersion.TryParse("0.1.3-rc.0", out _));
+        Assert.IsFalse(ReleaseVersion.TryParse("0.1.3-rc.a", out _));
+    }
+
+    [TestMethod]
     public void PreviewVersionsCompareNumericallyAndStableWins()
     {
         Assert.IsTrue(ReleaseVersion.TryParse("0.1.0-preview.9+commit", out var nine));

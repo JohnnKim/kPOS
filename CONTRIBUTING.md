@@ -36,6 +36,8 @@ For a focused run, append `--filter "FullyQualifiedName~PurchasingTests"` to the
 
 ## Verify a Windows package
 
+Use the [store acceptance checklist](docs/Store-Acceptance.md) to track checks that require a store installation or physical equipment.
+
 Run with PowerShell 7 in a disposable test environment. Choose a fresh output folder for each run.
 
 ```powershell

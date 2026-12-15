@@ -93,7 +93,7 @@ internal sealed class InstallationForm : PosForm
             step = 2;
             RefreshStep();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or Microsoft.Data.Sqlite.SqliteException or InvalidDataException)
         { description.Text = "Setup could not finish. " + error.Message; }
         finally
         {
@@ -135,7 +135,7 @@ internal sealed class DirectoryMoveForm : PosForm
                 running = false;
                 DialogResult = DialogResult.OK;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or Microsoft.Data.Sqlite.SqliteException or InvalidDataException)
             {
                 MessageBox.Show(this, $"The folder was not changed. Your original records remain at:\n{source.Root}\n\n{error.Message}", "Directory Change Failed");
                 running = false;

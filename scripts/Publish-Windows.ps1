@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')]
+    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:preview|rc)\.[1-9][0-9]{0,8})?$')]
     [string] $Version,
 
     [Parameter(Mandatory)]
@@ -47,7 +47,7 @@ try {
     # Use a lower-version copy of the same build to exercise Windows executable replacement.
     if ([version]($Version.Split('-')[0]) -gt [version]'0.0.0') {
         $previous = Join-Path $staging.FullName 'previous'
-        dotnet publish $app --no-restore --configuration Release --runtime win-x64 --self-contained --output $previous -warnaserror -p:Version=0.0.0 -p:KposUpdateFixture=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false
+        dotnet publish $app --no-restore --configuration Release --runtime win-x64 --self-contained --output $previous -warnaserror -p:Version=0.0.0-preview.1 -p:KposUpdateFixture=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false
         if ($LASTEXITCODE -ne 0) {
             throw "Building the upgrade test fixture failed with exit code $LASTEXITCODE."
         }

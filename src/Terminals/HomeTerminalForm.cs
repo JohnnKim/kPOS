@@ -309,7 +309,10 @@ internal sealed class HomeTerminalForm : PosForm
     {
         var source=Connected;using var picker=new SaveFileDialog { Filter="Backup ZIP (*.zip)|*.zip",FileName="kPOS-backup-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip" };
         if(picker.ShowDialog(this)!=DialogResult.OK)return;
-        await source.DownloadBackupAsync(picker.FileName,closing.Token);status.Text="Store database backup saved to "+picker.FileName;
+        try { await source.DownloadBackupAsync(picker.FileName, closing.Token); }
+        catch (Exception error) when (error is InvalidDataException or JsonException)
+        { throw new InvalidOperationException("Backup verification failed. The destination was left unchanged. " + error.Message, error); }
+        status.Text = "Store database backup saved to " + picker.FileName;
     }
 
     private Button Button(string text, Func<Task> action, bool primary = false)

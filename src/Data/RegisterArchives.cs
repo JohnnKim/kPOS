@@ -168,6 +168,7 @@ internal sealed partial class RegisterData
 
     public static void CopyDatabase(string source, string destination)
     {
+        RejectEmptyDatabase(source);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

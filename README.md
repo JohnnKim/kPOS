@@ -9,6 +9,8 @@ kPOS is a Windows point-of-sale system for independent liquor stores. Ring up sa
 
 ![kPOS training register showing four sample items, the sale total, and keyboard shortcuts](docs/images/register.png)
 
+**Store testing only.** New registers include sample products. Reset Test Day can remove sales from the active database. Use a separate test installation and follow the [store acceptance checklist](docs/Store-Acceptance.md) before using kPOS for live sales.
+
 ## Set up a register
 
 1. Run **kPOS-Setup.exe** on a 64-bit Windows PC. Choose the installation folder and whether to add a desktop shortcut. Setup includes the .NET runtime. A new store can start without an existing database.
