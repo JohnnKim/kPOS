@@ -14,7 +14,7 @@ public sealed class BugWaveRegressionTests
     [DataRow(true, 2)]
     public void EnterUsesCurrentQueryBeforeSearchDebounce(bool labels, int fieldIndex)
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var products = labels ? data.LabelProducts() : data.ListProducts();
         string Query(Product p) => fieldIndex == 1 ? p.Description : p.Code;
         var unique = products.Where(p => Query(p).Length > 0 && products.Count(other => Query(other).Contains(Query(p), StringComparison.OrdinalIgnoreCase)) == 1).Take(2).ToArray();

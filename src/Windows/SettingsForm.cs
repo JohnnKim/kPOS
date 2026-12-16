@@ -13,7 +13,7 @@ internal sealed class SettingsForm : PosForm
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Settings";
+        Text = data.IsTraining ? "Training Settings" : "Settings";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1180, 740);
         Font = PosView.Text(11);
@@ -84,11 +84,13 @@ internal sealed class SettingsForm : PosForm
             ("District add-on (%)", district), ("Other add-on (%)", other), (null, overrideMisc), ("Misc base tax (%)", miscBase));
         var hardware = new HardwareSettingsPanel(data.ReadHardware(), Path.Combine(folders.Root, "Records", "Hardware"));
         var hardwareTab = new TabPage("Printer / Drawer") { BackColor = Color.White };
-        hardwareTab.Controls.Add(PosView.Scroll(hardware)); tabs.TabPages.Add(hardwareTab);
+        hardwareTab.Controls.Add(PosView.Scroll(hardware));
+        hardwareTab.Enabled = !data.IsTraining;
+        tabs.TabPages.Add(hardwareTab);
         var path = new TextBox { ReadOnly = true, Text = folders.Root, Dock = DockStyle.Top,
             AccessibleName = "Installation and records folder" };
         var changeDirectory = PosView.Button("Change Directory", size: 11);
-        changeDirectory.Enabled = registerIdle;
+        changeDirectory.Enabled = registerIdle && !data.IsTraining;
         changeDirectory.Click += (_, _) =>
         {
             using var picker = new FolderBrowserDialog { Description = "Choose a new, empty folder for kPOS and all records",
@@ -112,7 +114,7 @@ internal sealed class SettingsForm : PosForm
         AddTab("Data", (null, PosView.Label("Installation and records folder", 11)), (null, path), (null, changeDirectory),
             (null, IdleMessage("Finish the sale or export and close home-host windows before changing the directory.")));
         var updates = PosView.Button("Check for Updates…", size: 11);
-        updates.Enabled = registerIdle;
+        updates.Enabled = registerIdle && !data.IsTraining;
         updates.Click += (_, _) =>
         {
             if (CurrentTaxes() != data.ReadTaxes() || hardware.Value != data.ReadHardware() || duration.Value != data.ChangeSeconds ||
@@ -132,15 +134,23 @@ internal sealed class SettingsForm : PosForm
         AddTab("Updates", (null, PosView.Label($"Installed version {ReleaseVersion.RunningVersion}", 11)), (null, updates),
             (null, IdleMessage("Finish the current sale or export before updating.")));
 
-        var testing = PosView.Button("Reset Test Day…", size: 11);
+        var testing = PosView.Button(data.IsTraining ? "Reset Test Day…" : "Open Training…", size: 11);
         testing.Enabled = registerIdle;
         testing.Click += (_, _) =>
         {
+            if (!data.IsTraining)
+            {
+                Program.RunTraining(this);
+                return;
+            }
             using var window = new TrainingResetForm(data, folders);
             if (window.ShowDialog(this) == DialogResult.OK)
                 HistoryReset = true;
         };
-        AddTab("Testing", (null, testing), (null, IdleMessage("Finish the current sale or export before resetting.")));
+        AddTab("Training", (null, PosView.Label(data.IsTraining
+            ? "Only practice records can be reset here."
+            : "Practice with sample items in a separate register. Close it to return to the store.", 11)),
+            (null, testing), (null, IdleMessage("Finish the sale or export and close hosting first.")));
 
         var save = PosView.Button("&Save Settings", primary: true, size: 11);
         var cancel = PosView.Button("&Cancel", size: 11);

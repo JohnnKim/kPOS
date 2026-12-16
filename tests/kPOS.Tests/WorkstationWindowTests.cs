@@ -11,7 +11,7 @@ public sealed class WorkstationWindowTests
     [TestMethod]
     public void CheckoutRejectsBarcodeSizedCashTender()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var sale = new Sale();
         sale.Add(data.FindProduct("101")!, false);
         using var window = new CheckoutForm(sale, sale.GetTotals(0m), 5, _ => { }, maximize: false) { Opacity = 0 };
@@ -29,7 +29,7 @@ public sealed class WorkstationWindowTests
     [TestMethod]
     public void CombinedSalesTaxAndItemSizesRemainVisibleInTheSaleAndBothCheckouts()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var rates = new TaxSettings(2.9m, State: .1m, County: 1.2m, City: 3m, District: .5m, Other: .1m, MiscBase: .5m);
         data.SaveSettings(rates.SalesRate, 8, taxes: rates);
         var sale = new Sale(); sale.Add(data.FindProduct("101")!, false); sale.AddMisc("Misc", 10, true);
@@ -60,7 +60,7 @@ public sealed class WorkstationWindowTests
     [TestMethod]
     public void UnassignedSingleLetterSearchesAndTypedCommandsRequireExplicitEnter()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         using var register = new RegisterForm(data, new RegisterFolders(Path.GetTempPath())) { Opacity = 0, ShowInTaskbar = false, WindowState = FormWindowState.Normal };
         register.Show(); Application.DoEvents();
         var scanner = Descendants(register).OfType<ScannerField>().Single();
@@ -125,7 +125,7 @@ public sealed class WorkstationWindowTests
         string root = Directory.CreateTempSubdirectory("kpos-receipts-ui-").FullName;
         try
         {
-            using var data = new RegisterData(":memory:"); DateOnly day = data.CurrentBusinessDate();
+            using var data = new RegisterData(":memory:", Product.TrainingCatalog); DateOnly day = data.CurrentBusinessDate();
             for(int count = 1; count <= 2; count++)
             {
                 var sale = new Sale(); sale.Add(data.FindProduct("101")!, false); sale.SetQuantity(0, count);
@@ -161,7 +161,7 @@ public sealed class WorkstationWindowTests
     [TestMethod]
     public void LegacyRegisterMessageStaysHiddenAndZeroDrawerCanProceedToCloseout()
     {
-        using var data=new RegisterData(":memory:");
+        using var data=new RegisterData(":memory:", Product.TrainingCatalog);
         var connection=(Microsoft.Data.Sqlite.SqliteConnection)typeof(RegisterData)
             .GetField("connection", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(data)!;
         using var legacy=connection.CreateCommand();

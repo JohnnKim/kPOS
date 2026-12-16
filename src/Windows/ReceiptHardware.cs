@@ -28,6 +28,7 @@ internal sealed partial class RegisterData
 {
     public HardwareSettings ReadHardware(SqliteTransaction? transaction = null)
     {
+        if (IsTraining) return new HardwareSettings();
         using var query = Command("SELECT hardware_json FROM register_settings WHERE id=1", transaction);
         return JsonSerializer.Deserialize<HardwareSettings>((string)query.ExecuteScalar()!) ?? new();
     }

@@ -17,7 +17,7 @@ public sealed class SaleTests
     [DataRow("000000000999", false)]
     public void BarcodeAndItemCodeMustMatchExactly(string code, bool matches)
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         Assert.AreEqual(matches, data.FindProduct(code)?.Code == Beer.Code);
     }
 

@@ -13,7 +13,7 @@ public sealed class InstallationTests
         using var fixture = new Folders();
         fixture.Source.Create();
         string settings = Path.Combine(fixture.Root, "profile", "installation-folder.txt");
-        using (var data = new RegisterData(fixture.Source.Database))
+        using (var data = new RegisterData(fixture.Source.Database, Product.TrainingCatalog))
         {
             data.TaxRate = 7.25m;
             data.SaveInventoryEntry(data.FindProduct("101")!.Barcode, data.CurrentBusinessDate(), InventoryEntry.OpeningCount, 17);
@@ -92,7 +92,7 @@ public sealed class InstallationTests
         Assert.AreEqual(fixture.Source.Root, File.ReadAllText(settings));
         Assert.IsFalse(File.Exists(Path.Combine(fixture.Source.Root, RegisterSession.LockName)));
         using var data = new RegisterData(fixture.Source.Database);
-        Assert.IsNotNull(data.FindProduct("101"));
+        Assert.HasCount(0, data.ListProducts());
         Assert.IsTrue(Directory.Exists(fixture.Source.Backups));
         Assert.IsTrue(Directory.Exists(fixture.Source.DailyArchives));
     }

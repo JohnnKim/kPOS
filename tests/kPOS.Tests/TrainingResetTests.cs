@@ -7,12 +7,64 @@ namespace Kpos.Tests;
 public sealed class TrainingResetTests
 {
     [TestMethod]
+    public void PracticeResetCannotAffectExistingStoreWithIdenticalSampleItems()
+    {
+        string root = Directory.CreateTempSubdirectory("kpos-isolation-").FullName;
+        try
+        {
+            var store = new RegisterFolders(Path.Combine(root, "store"));
+            var training = new RegisterFolders(Path.Combine(root, "practice"));
+            store.Create();
+            training.Create();
+            var day = new DateOnly(2026, 8, 15);
+            var timestamp = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var item = Product.TrainingCatalog[0];
+            var sale = new Sale();
+            sale.Add(item, false);
+            DaySales expected;
+            DayCloseout closeout;
+            using (var live = new RegisterData(store.Database, Product.TrainingCatalog))
+            {
+                live.SaveInventoryEntry(item.Barcode, day, InventoryEntry.OpeningCount, 12);
+                var totals = sale.GetTotals(live.TaxRate);
+                live.RecordSale(Guid.NewGuid(), timestamp, sale, totals, new(PaymentMethod.Cash, 20));
+                expected = live.GetDaySales(day);
+                closeout = new(day, timestamp, expected, 0, totals.Total, 0, 0, "Store");
+                Assert.IsNull(live.CloseDay(closeout));
+                Assert.ThrowsExactly<InvalidOperationException>(() =>
+                    live.ResetTrainingDay(day, store, Path.Combine(store.Backups, "wrong.zip"), expected, closeout));
+                Assert.IsEmpty(Directory.GetFiles(store.Backups));
+            }
+            Assert.ThrowsExactly<InvalidDataException>(() => { using var wrong = RegisterData.OpenTraining(store); });
+            using (var practice = RegisterData.OpenTraining(training))
+            {
+                Assert.IsTrue(practice.IsTraining);
+                Assert.AreEqual(ReceiptOutput.Capture, practice.ReadHardware().Output);
+                Assert.HasCount(6, practice.ListProducts());
+                practice.RecordSale(Guid.NewGuid(), timestamp, sale, sale.GetTotals(practice.TaxRate), new(PaymentMethod.Cash, 20));
+                Assert.ThrowsExactly<InvalidOperationException>(() => practice.ResetTrainingDay(day, store,
+                    Path.Combine(store.Backups, "wrong.zip"), practice.GetDaySales(day), null));
+            }
+            Assert.ThrowsExactly<InvalidDataException>(() => { using var wrong = new RegisterData(training.Database); });
+            using var reopened = RegisterData.OpenTraining(training);
+            Assert.AreEqual(1, reopened.ResetTrainingDay(day, training, Path.Combine(training.Backups, "test.zip"),
+                reopened.GetDaySales(day), null));
+            using var check = new RegisterData(store.Database);
+            Assert.IsFalse(check.IsTraining);
+            Assert.AreEqual(expected, check.GetDaySales(day));
+            Assert.AreEqual(closeout, check.ReadCloseout(day));
+            Assert.AreEqual(11L, check.ReadOrderItems(day, day, day).Single(i => i.Product.Barcode == item.Barcode).OnHand);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
     public void ResetClearsOnlyTheSelectedDayAndSavesARecoveryCopy()
     {
         string root = Directory.CreateTempSubdirectory("kpos-reset-test-").FullName;
         var folders = new RegisterFolders(root);
         folders.Create();
-        using var data = new RegisterData(folders.Database);
+        using var data = RegisterData.OpenTraining(folders);
         var day = new DateOnly(2026, 8, 15);
         var sale = new Sale();
         sale.Add(data.FindProduct("101")!, false);
@@ -54,7 +106,7 @@ public sealed class TrainingResetTests
             Assert.IsTrue(File.Exists(Path.Combine(folders.Backups, "recovery", Path.GetFileName(dailyZip))));
             using (var backup = ZipFile.OpenRead(recoveryZip))
                 backup.GetEntry("Database/register.db")!.ExtractToFile(restored);
-            using var recovered = new RegisterData(restored);
+            using var recovered = RegisterData.OpenHomeConnection(restored, readOnly: true);
             Assert.AreEqual(1L, recovered.GetDaySales(day).Count);
             Assert.AreEqual(2m, recovered.GetDaySales(day).Expenses);
             Assert.AreEqual("Training", recovered.ReadCloseout(day)?.Notes);

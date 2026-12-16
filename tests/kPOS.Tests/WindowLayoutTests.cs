@@ -62,7 +62,7 @@ public sealed class WindowLayoutTests
     [DataRow(1024, 768)]
     public void WindowControlsRemainReachableOnSmallDisplays(int width, int height)
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var folders = new RegisterFolders(Path.GetTempPath());
         DateOnly day = DateOnly.FromDateTime(DateTime.Today);
         Product product = Product.TrainingCatalog[0];

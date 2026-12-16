@@ -9,7 +9,7 @@ kPOS is a Windows point-of-sale system for independent liquor stores. Ring up sa
 
 ![kPOS training register showing four sample items, the sale total, and keyboard shortcuts](docs/images/register.png)
 
-**Store testing only.** New registers include sample products. Reset Test Day can remove sales from the active database. Use a separate test installation and follow the [store acceptance checklist](docs/Store-Acceptance.md) before using kPOS for live sales.
+**Before going live**, complete the [store acceptance checklist](docs/Store-Acceptance.md). The development build separates store and [training registers](docs/Register.md#practice-without-changing-store-records). The published v0.1.2 installer still shares records. Never use Reset Test Day on that version with real sales.
 
 ## Set up a register
 

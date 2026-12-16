@@ -8,7 +8,7 @@ public sealed class RetailReportTests
     [TestMethod]
     public void PromotionsUseBusinessDatesAndLeaveCatalogPricesIntact()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var item = data.ListProducts()[0];
         var today = data.CurrentBusinessDate();
         data.SetPromotion([item.Barcode],today.AddDays(-2),today.AddDays(-1),true,.01m);
@@ -22,7 +22,7 @@ public sealed class RetailReportTests
     [TestMethod]
     public void PrintedProfitRetainsTypeAndCostAtSale()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var item = data.ListProducts()[0];
         Assert.IsNull(data.SaveCatalogProduct(item,item,new(Type:"BEER",UnitCost:2.50m)));
         var sale = new Sale();

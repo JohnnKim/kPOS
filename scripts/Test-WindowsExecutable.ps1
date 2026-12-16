@@ -45,6 +45,26 @@ public static class KposExecutableTest
 
             try
             {
+                IntPtr store = FindWindow(desktop, process.ProcessId, "kPOS - Sales Entry");
+                IntPtr storeScan = FindTextBox(store);
+                WaitUntil(() => HasText(store, "Ready to scan"), "open store mode");
+                EnterText(storeScan, "L");
+                var storeLottery = FindWindow(desktop, process.ProcessId, "Lottery Amount Input");
+                EnterText(FindTextBox(storeLottery), "5.00");
+                WaitUntil(() => HasText(store, "Added: Lottery Sale"), "add a store sale");
+                Send(storeScan, 0x0100, 0x78);
+                var payment = FindWindow(desktop, process.ProcessId, "Checkout");
+                IntPtr tender;
+                EnterText(FindCountField(payment, "5.00", out tender), "1");
+                WaitUntil(() => IsWindowEnabled(tender), "confirm the store count");
+                EnterText(tender, "7.91");
+                WaitUntil(() => HasText(payment, "$2.91"), "record store change");
+                Send(WaitForChildWithText(payment, "&Next Sale"), 0x0100, 0x0d);
+                WaitUntil(() => HasText(store, "Sale complete. Ready to scan."), "finish the store sale");
+                Send(FindChildWithText(store, "Se&ttings"), 0x00F5, 0);
+                var storeSettings = FindWindow(desktop, process.ProcessId, "Settings");
+                Send(WaitForChildWithText(storeSettings, "Training"), 0x00F5, 0);
+                Send(WaitForChildWithText(storeSettings, "Open Training…"), 0x00F5, 0);
                 IntPtr register = FindWindow(desktop, process.ProcessId, "kPOS - Sales Entry (Training)");
                 IntPtr scanner = FindTextBox(register);
                 WaitUntil(() => HasText(register, "Ready to scan"), "initialize the scan field");
@@ -92,7 +112,7 @@ public static class KposExecutableTest
                 WaitUntil(() => !IsWindow(help), "close register help");
 
                 Send(FindChildWithText(register, "Se&ttings"), 0x00F5, 0);
-                IntPtr settings = FindWindow(desktop, process.ProcessId, "Settings");
+                IntPtr settings = FindWindow(desktop, process.ProcessId, "Training Settings");
                 WaitUntil(() => TextIsInBounds(settings, "Change display duration (seconds)") &&
                     TextIsInBounds(settings, "&Save Settings"), "show the Settings form and its save button");
                 Send(WaitForChildWithText(settings, "Display"), 0x00F5, 0);
@@ -112,7 +132,7 @@ public static class KposExecutableTest
                     !TextIsInBounds(register, "Last change"), "apply display settings to the register");
 
                 Send(FindChildWithText(register, "Se&ttings"), 0x00F5, 0);
-                settings = FindWindow(desktop, process.ProcessId, "Settings");
+                settings = FindWindow(desktop, process.ProcessId, "Training Settings");
                 Send(WaitForChildWithText(settings, "Display"), 0x00F5, 0);
                 WaitUntil(() => HasText(settings, "Show Register Keys on the sales screen"), "reopen display settings");
                 Send(FindChildWithText(settings, "Show Register Keys on the sales screen"), 0x00F5, 0);
@@ -381,12 +401,16 @@ public static class KposExecutableTest
                 WaitUntil(() => ContainsText(receiptHistory, "receipt(s)"), "capture a selected receipt without physical hardware");
                 Send(receiptHistory, 0x0010, 0);
                 WaitUntil(() => !IsWindow(receiptHistory) && IsWindowEnabled(register), "return from receipt history");
+                Send(register, 0x0010, 0);
+                WaitUntil(() => IsWindowEnabled(storeSettings), "return from training");
+                Send(storeSettings, 0x0010, 0);
+                WaitUntil(() => IsWindowEnabled(store) && HasText(store, "$2.91"), "preserve store change across training");
                 if (automaticUpdate)
                 {
-                    UpdateThroughRegister(desktop, process, scanner);
+                    UpdateThroughRegister(desktop, process, storeScan);
                     return;
                 }
-                Send(register, 0x0010, 0); // WM_CLOSE
+                Send(store, 0x0010, 0); // WM_CLOSE
                 uint exit;
                 if (WaitForSingleObject(process.Process, 5000) != 0 ||
                     !GetExitCodeProcess(process.Process, out exit) || exit != 0)
@@ -437,7 +461,7 @@ public static class KposExecutableTest
                     Send(WaitForChildWithText(installer, "&Install"), 0x00F5, 0);
                     WaitUntil(() => ContainsText(installer, "kPOS is ready."), "finish the guided installation");
                     Send(WaitForChildWithText(installer, "&Finish"), 0x00F5, 0);
-                    home = FindWindow(desktop, 0, "kPOS - Sales Entry (Training)");
+                    home = FindWindow(desktop, 0, "kPOS - Sales Entry");
                     WaitUntil(() => HasText(home, "Ready to scan"), "open the register after setup");
                 }
                 else
@@ -467,7 +491,7 @@ public static class KposExecutableTest
                     Send(home, 0x0010, 0);
                     if (storeTerminal)
                     {
-                        var register = FindWindow(desktop, process.ProcessId, "kPOS - Sales Entry (Training)");
+                        var register = FindWindow(desktop, process.ProcessId, "kPOS - Sales Entry");
                         WaitUntil(() => HasText(register, "Register Keys"), "use the main register for LAN checkout");
                         Send(register, 0x0010, 0);
                     }
@@ -499,8 +523,8 @@ public static class KposExecutableTest
         if (WaitForSingleObject(process.Process, 45000) != 0)
             throw new InvalidOperationException("The original register did not exit for the update.");
 
-        IntPtr reopened = FindWindow(desktop, 0, "kPOS - Sales Entry (Training)");
-        WaitUntil(() => HasText(reopened, "$1.91"), "reopen with the saved register history");
+        IntPtr reopened = FindWindow(desktop, 0, "kPOS - Sales Entry");
+        WaitUntil(() => HasText(reopened, "$2.91"), "reopen with the saved register history");
         uint id;
         GetWindowThreadProcessId(reopened, out id);
         using (var restarted = Process.GetProcessById((int)id))

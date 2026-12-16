@@ -31,7 +31,7 @@ public sealed class RefundTests
     [TestMethod]
     public void RefundRecordsExactPayoutAndRestoresStockByPackSize()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var time = new DateTimeOffset(2026, 11, 12, 18, 0, 0, TimeSpan.FromHours(-7));
         DateOnly day = DateOnly.FromDateTime(time.DateTime);
         Product product = data.FindProduct("101")!;
@@ -70,7 +70,7 @@ public sealed class RefundTests
     [TestMethod]
     public void MixedSaleReceiptKeepsTheSavedItemPricesAndSignedQuantities()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var time = new DateTimeOffset(2026, 11, 12, 18, 0, 0, TimeSpan.FromHours(-7));
         DateOnly day = DateOnly.FromDateTime(time.DateTime);
         var sale = new Sale();

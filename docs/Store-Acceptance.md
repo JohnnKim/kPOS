@@ -2,6 +2,12 @@
 
 Record the build, Windows version, display scaling, device models, date and outcome for each run. Use a disposable copy of the store data and a test payment terminal. Keep records, pairing details and backups private.
 
+## Local verification on December 15, 2026
+
+Windows 11 Home build 26300, x64, local unsigned 0.1.3-rc.1 test package. All 235 automated tests passed. Fresh setup, upgrade and in-app update with restart each preserved the store’s $2.91 change after a separate training session showed $1.91. A reset test verified that a store with the same products retained its sales, closeout and 11 units in stock.
+
+The upgrade fixture uses a lower-version build of the current source. The three-till tests use local connections and receipt tests use capture files. Keep the checks below open until they pass on store equipment with a copy of the prior installation.
+
 ## Before a live-store candidate
 
 - [ ] Start a new store with no sample products. Open training separately, ring a sale, reset the practice day, then reopen the store. Verify that its receipts, stock and closeout are unchanged and test-day reset is unavailable there. See [#61](https://github.com/JohnnKim/kPOS/issues/61).

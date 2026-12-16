@@ -20,6 +20,12 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        if (args is ["--training"])
+        {
+            RunTraining(null);
+            return;
+        }
+
         if (args.Length == 1 && args[0] is "--home" or "--remote")
         {
             Application.Run(new HomeTerminalForm());
@@ -76,6 +82,28 @@ internal static class Program
             { MessageBox.Show(error.Message, "Open kPOS from " + setup.InstalledFolders.Root); return; }
         }
         RunRegister(settings, overridePath);
+    }
+
+    internal static void RunTraining(Form? owner)
+    {
+        var root = Environment.GetEnvironmentVariable("KPOS_DATA_DIRECTORY");
+        if (string.IsNullOrWhiteSpace(root))
+            root = Path.GetDirectoryName(RegisterInstallation.SettingsPath)!;
+        var folders = new RegisterFolders(Path.Combine(root, "Training"));
+        try
+        {
+            folders.Create();
+            using var session = RegisterSession.Open(folders);
+            folders.BackUpBeforeSchemaUpgrade();
+            using var data = RegisterData.OpenTraining(folders);
+            using var register = new RegisterForm(data, folders);
+            if (owner is null) Application.Run(register);
+            else register.ShowDialog(owner);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SqliteException or InvalidDataException)
+        {
+            MessageBox.Show(owner, error.Message, "Training could not open");
+        }
     }
 
     private static void RunRegister(string settings, string? overridePath)

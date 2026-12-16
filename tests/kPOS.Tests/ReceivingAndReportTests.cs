@@ -8,7 +8,7 @@ public sealed class ReceivingAndReportTests
     [TestMethod]
     public void StalePartialReceiptCannotCountTheSameDeliveryTwice()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var barcode = data.FindProduct("101")!.Barcode;
         long vendor = data.SaveDistributor(null, new("Supplier"));
         var order = data.PlacePurchase(new(Guid.NewGuid(), vendor, "PART", null, "", [new(barcode, 12)]));
@@ -29,7 +29,7 @@ public sealed class ReceivingAndReportTests
     [DataRow("000000000102 qty 101 each $2.50", 1)]
     public void InvoiceNumbersAreNotProductCodes(string text, int expected)
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         PurchaseLine[] lines = [new(data.FindProduct("101")!, 150, 0, null, ""),
             new(data.FindProduct("102")!, 150, 0, null, "")];
         Assert.AreEqual(expected, InvoiceReviewForm.ParseLine(text, lines).Item);
@@ -38,7 +38,7 @@ public sealed class ReceivingAndReportTests
     [TestMethod]
     public void InvoiceFlagsAmbiguousItemsAndReplaysAReviewedDeliveryOnce()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = data.ListProducts()[0];
         long vendor = data.SaveDistributor(null, new("Test vendor"));
         var order = data.PlacePurchase(new(Guid.NewGuid(), vendor, "INV-1", null, "", [new(product.Barcode, 8)]));
@@ -56,7 +56,7 @@ public sealed class ReceivingAndReportTests
     [TestMethod]
     public void EmptyDepartmentReportPreservesThePrintedColumnOrderAndCurrentOffersCanBeCancelled()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var day = data.CurrentBusinessDate();
         string html = data.BuildPeriodReport(day, day, 1);
         StringAssert.Contains(html, string.Concat(new[] { "Date", "Liquor", "Wine", "Beer", "Tobacco", "Grocery",

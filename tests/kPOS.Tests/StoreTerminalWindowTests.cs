@@ -279,7 +279,7 @@ public sealed class StoreTerminalWindowTests
     [TestMethod]
     public void ArchivedLookupSelectionCannotBeAddedToTheLocalSale()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var selected = data.FindProduct("101")!;
         using var register = new RegisterForm(data, new RegisterFolders(Path.GetTempPath()));
         Assert.IsTrue(data.SetProductArchived(selected.Barcode, true));

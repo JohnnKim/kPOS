@@ -10,7 +10,7 @@ public sealed class WindowPerformanceTests
     [TestMethod]
     public void MeasureWindowOpeningAndHandleCreation()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var folders = new RegisterFolders(Path.GetTempPath());
         var measurements = new List<object>();
         (string Name, Func<PosForm> Create)[] factories =

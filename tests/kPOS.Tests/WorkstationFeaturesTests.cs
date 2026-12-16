@@ -84,7 +84,7 @@ public sealed class WorkstationFeaturesTests
     [TestMethod]
     public void RefundQuantityAndTaxVoidsPersistOnReceiptsAndRestoreInventory()
     {
-        using var data = new RegisterData(":memory:"); Product product = data.FindProduct("101")!;
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog); Product product = data.FindProduct("101")!;
         DateOnly day = data.CurrentBusinessDate(); data.SaveInventoryEntry(product.Barcode, day, InventoryEntry.OpeningCount, 10);
         var sale = new Sale(); sale.Add(product, false); sale.SetQuantity(0, 3); sale.RefundLine(0); sale.RefundLine(0);
         Assert.AreEqual(-3, sale.Lines[0].Quantity);

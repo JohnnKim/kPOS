@@ -9,7 +9,7 @@ public sealed class LookupInventoryTests
     [TestMethod]
     public void LookupShowsCountsWithReceiptsCaseSalesReturnsAndUnknownStock()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         DateOnly day = data.CurrentBusinessDate();
         Product beer = data.FindProduct("101")!;
         Product cider = data.FindProduct("102")!;
@@ -52,7 +52,7 @@ public sealed class LookupInventoryTests
     [TestMethod]
     public void RegisterLookupPassesInventoryToTheSaleSelectionWindow()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         Product beer = data.FindProduct("101")!;
         data.SaveInventoryEntry(beer.Barcode, data.CurrentBusinessDate(), InventoryEntry.OpeningCount, 17);
         using var register = new RegisterForm(data, new RegisterFolders(Path.GetTempPath()))

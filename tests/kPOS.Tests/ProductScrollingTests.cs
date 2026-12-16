@@ -9,7 +9,7 @@ public sealed class ProductScrollingTests
     [TestMethod]
     public void CatalogRequiresVerticalScrollingUnlessEveryRowFits()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         using var window = new ProductListForm(data.ListProducts(), false, data: data) { Opacity = 0, ShowInTaskbar = false };
         window.Show();
         var grid = Descendants(window).OfType<ProductGrid>().Single();

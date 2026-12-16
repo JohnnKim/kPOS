@@ -81,7 +81,7 @@ internal sealed partial class RegisterForm : PosForm
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "kPOS - Sales Entry (Training)";
+        Text = data.IsTraining ? "kPOS - Sales Entry (Training)" : "kPOS - Sales Entry";
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1440, 810);
         MinimumSize = new Size(780, 515);
@@ -242,9 +242,12 @@ internal sealed partial class RegisterForm : PosForm
         AddCommand(reports, "&Daily Reports…", Keys.Control | Keys.R, ViewRecords);
         AddCommand(reports, "&Orders…", Keys.Control | Keys.O, ViewOrders);
         AddCommand(reports, "Export &Backup…", Keys.Control | Keys.B, ExportBackup);
-        AddCommand(reports, "&Host Terminal…", Keys.Control | Keys.Shift | Keys.H, ViewHomeHost);
-        AddCommand(reports, "&Remote Connection…", Keys.Control | Keys.Shift | Keys.J, () => new HomeTerminalForm().Show(this));
-        AddCommand(reports, "&LAN Connect…", Keys.Control | Keys.Shift | Keys.T, OpenLan);
+        if (!data.IsTraining)
+        {
+            AddCommand(reports, "&Host Terminal…", Keys.Control | Keys.Shift | Keys.H, ViewHomeHost);
+            AddCommand(reports, "&Remote Connection…", Keys.Control | Keys.Shift | Keys.J, () => new HomeTerminalForm().Show(this));
+            AddCommand(reports, "&LAN Connect…", Keys.Control | Keys.Shift | Keys.T, OpenLan);
+        }
 #if KPOS_UPDATE_FIXTURE
         shortcuts.Add(Keys.F12, CheckForUpdates);
 #endif
@@ -324,7 +327,12 @@ internal sealed partial class RegisterForm : PosForm
         identity.ColumnStyles[1] = new ColumnStyle(SizeType.AutoSize);
         identity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         lanLight.Anchor = AnchorStyles.Left;
-        lanLight.Click += (_, _) => OpenLan();
+        if (data.IsTraining)
+        {
+            lanLight.Text = "TRAINING";
+            lanLight.ForeColor = Color.Gold;
+        }
+        else lanLight.Click += (_, _) => OpenLan();
         identity.Controls.Add(title, 0, 0); identity.Controls.Add(version, 1, 0);
         identity.Controls.Add(lanLight, 2, 0);
         header.Controls.Add(identity, 0, 0);
@@ -816,7 +824,7 @@ internal sealed partial class RegisterForm : PosForm
                 data.RecordSale(saleId, DateTimeOffset.Now, sale, totals, payment);
                 _ = CompleteHardwareAsync(saleId, payment.Method);
             },
-            data.RequireItemCount, data.StartMaximized);
+            data.RequireItemCount, data.StartMaximized, training: data.IsTraining);
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
@@ -825,7 +833,9 @@ internal sealed partial class RegisterForm : PosForm
         sale.Clear();
         SetCaseSale(false);
         scanCode.Clear();
-        status.Text = totals.Total < 0 ? "Training refund complete. Ready to scan." : "Training sale complete. Ready to scan.";
+        status.Text = data.IsTraining
+            ? (totals.Total < 0 ? "Training refund complete. Ready to scan." : "Training sale complete. Ready to scan.")
+            : (totals.Total < 0 ? "Refund complete. Ready to scan." : "Sale complete. Ready to scan.");
         RefreshTicket();
     }
 

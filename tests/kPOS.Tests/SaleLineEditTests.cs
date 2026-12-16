@@ -67,7 +67,7 @@ public sealed class SaleLineEditTests
     [TestMethod]
     public void EditedPricesAreSavedInReceiptsReportsAndInventory()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         Product beer = data.FindProduct("101")!;
         var time = new DateTimeOffset(2026, 11, 18, 18, 0, 0, TimeSpan.FromHours(-7));
         DateOnly day = DateOnly.FromDateTime(time.DateTime);

@@ -15,7 +15,7 @@ public sealed class HomeHostWindowTests
         HomeTerminalHost? host = null;
         try
         {
-            using var data = new RegisterData(path);
+            using var data = new RegisterData(path, Product.TrainingCatalog);
             Product product = data.ListProducts()[0];
             data.SaveInventoryEntry(product.Barcode, data.CurrentBusinessDate(), InventoryEntry.OpeningCount, 8);
             host = Task.Run(() => HomeTerminalHost.StartAsync(path, IPAddress.Loopback, FreePort())).GetAwaiter().GetResult();

@@ -23,12 +23,12 @@ internal sealed class CheckoutForm : PosForm
     public decimal ChangeDue { get; private set; }
 
     public CheckoutForm(Sale sale, SaleTotals totals, int changeSeconds, Action<Payment> recordPayment,
-        bool requireItemCount = false, bool maximize = true)
+        bool requireItemCount = false, bool maximize = true, bool training = false)
     {
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Checkout (Training)";
+        Text = training ? "Checkout (Training)" : "Checkout";
         ClientSize = new Size(1150, 690);
         MinimumSize = new Size(720, 500);
         StartPosition = FormStartPosition.CenterParent;

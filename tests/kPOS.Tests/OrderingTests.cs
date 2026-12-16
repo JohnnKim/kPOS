@@ -8,7 +8,7 @@ public sealed class OrderingTests
     [TestMethod]
     public void OrderingUsesSalesDatesAndPackSizesAndKeepsTheDraftIndependent()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         Product product = data.FindProduct("101")!;
         var start = new DateOnly(2026, 5, 4);
         var end = start.AddDays(6);
@@ -79,7 +79,7 @@ public sealed class OrderingTests
     [TestMethod]
     public void RecentStockCountsAndDistributorAssignmentsAppearWithoutCloseout()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         Product product = data.FindProduct("101")!;
         var start = new DateOnly(2026, 5, 4);
         var count = start.AddDays(4);
@@ -113,7 +113,7 @@ public sealed class OrderingTests
     [TestMethod]
     public void ImageImportPreservesUnspecifiedFieldsAndRollsBackOnAConflict()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         Product original = data.FindProduct("101")!;
         Assert.IsTrue(CatalogImage.TryParse("000000000101 Pale Ale 6 Pack $12.49", out CatalogImageRow? update));
         Assert.IsNotNull(update);

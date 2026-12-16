@@ -9,7 +9,7 @@ public sealed class ScalingLayoutTests
     [DataRow(false)]
     public void PromotionRowsUseCurrentTemplateAfterResizing(bool labels)
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         using var form = new ItemSelectionForm(data, labels) { Opacity = 0, ShowInTaskbar = false };
         form.Show();
         var grid = Children(form).OfType<DataGridView>().Single();
@@ -48,7 +48,7 @@ public sealed class ScalingLayoutTests
     [TestMethod]
     public void RegisterPreservesProportionsAndTextSizeThroughRepeatedResizes()
     {
-        using var data=new RegisterData(":memory:");using var window=new RegisterForm(data,new RegisterFolders(Path.GetTempPath())){Opacity=0,ShowInTaskbar=false,WindowState=FormWindowState.Normal};
+        using var data=new RegisterData(":memory:", Product.TrainingCatalog);using var window=new RegisterForm(data,new RegisterFolders(Path.GetTempPath())){Opacity=0,ShowInTaskbar=false,WindowState=FormWindowState.Normal};
         window.Show();window.Size=new(1280,720);Application.DoEvents();
         var sale = (Sale)typeof(RegisterForm).GetField("sale", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
         var product = data.FindProduct("101")!;
@@ -121,7 +121,7 @@ public sealed class ScalingLayoutTests
     [TestMethod]
     public void LookupColumnsReturnToTheirReferenceWidthsAfterShrinking()
     {
-        using var data=new RegisterData(":memory:");
+        using var data=new RegisterData(":memory:", Product.TrainingCatalog);
         using var window=new ProductListForm(data.ListProducts(),true,data:data){Opacity=0,ShowInTaskbar=false,Size=new Size(1000,650)};
         window.Show();Application.DoEvents();
         var grid=Children(window).OfType<DataGridView>().Single();
@@ -147,7 +147,7 @@ public sealed class ScalingLayoutTests
     [TestMethod]
     public void SalesRecordColumnsFillTheGridAfterResizing()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var sale = new Sale();
         sale.Add(data.FindProduct("101")!, false);
         var totals = sale.GetTotals(data.ReadTaxes());

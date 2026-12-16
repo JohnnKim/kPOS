@@ -13,7 +13,7 @@ public sealed class CustomerDisplayTests
     [TestMethod]
     public void RightClickActionsApplyToTheClickedSaleLine()
     {
-        using var data=new RegisterData(":memory:");using var window=new RegisterForm(data,new RegisterFolders(Path.GetTempPath())){Opacity=0,ShowInTaskbar=false};window.Show();Application.DoEvents();
+        using var data=new RegisterData(":memory:", Product.TrainingCatalog);using var window=new RegisterForm(data,new RegisterFolders(Path.GetTempPath())){Opacity=0,ShowInTaskbar=false};window.Show();Application.DoEvents();
         var sale=(Sale)typeof(RegisterForm).GetField("sale",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
         sale.Add(data.FindProduct("101")!,false);sale.Add(data.FindProduct("201")!,false);
         typeof(RegisterForm).GetMethod("RefreshTicket",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,[0]);

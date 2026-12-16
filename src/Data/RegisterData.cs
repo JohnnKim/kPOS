@@ -15,12 +15,20 @@ internal sealed partial class RegisterData : IDisposable
             throw new InvalidDataException($"The existing register database is empty. Check the data folder or restore a verified backup before continuing.\n{path}");
     }
 
-    public RegisterData(string databasePath) : this(databasePath, readOnly: false) { }
+    public bool IsTraining { get; }
 
-    private RegisterData(string databasePath, bool readOnly, bool initialize = true)
+    public RegisterData(string databasePath, IReadOnlyList<Product>? initialProducts = null)
+        : this(databasePath, readOnly: false, initialProducts: initialProducts) { }
+
+    public static RegisterData OpenTraining(RegisterFolders folders) =>
+        new(folders.Database, readOnly: false, training: true, initialProducts: Product.TrainingCatalog);
+
+    private RegisterData(string databasePath, bool readOnly, bool initialize = true,
+        bool training = false, IReadOnlyList<Product>? initialProducts = null)
     {
         RejectEmptyDatabase(databasePath);
         DatabasePath = databasePath;
+        IsTraining = training;
         connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,
@@ -35,7 +43,7 @@ internal sealed partial class RegisterData : IDisposable
             connection.Open();
             connection.CreateCollation("ITEM_CODE", StringComparer.OrdinalIgnoreCase.Compare);
             if (!readOnly && initialize)
-                Initialize();
+                Initialize(initialProducts);
         }
         catch
         {
@@ -228,9 +236,22 @@ internal sealed partial class RegisterData : IDisposable
 
     public void Dispose() => connection.Dispose();
 
-    private void Initialize()
+    private void Initialize(IReadOnlyList<Product>? initialProducts)
     {
         using var transaction = connection.BeginTransaction(deferred: false);
+        // Older databases may contain real sales even when the sample catalog is present.
+        using var marker = Command("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='training_register')", transaction);
+        bool marked = (long)marker.ExecuteScalar()! != 0;
+        if (IsTraining && !marked)
+        {
+            using var existing = Command("SELECT COUNT(*) FROM sqlite_master", transaction);
+            if ((long)existing.ExecuteScalar()! != 0)
+                throw new InvalidDataException("Training cannot open an existing store database.");
+            using var create = Command("CREATE TABLE training_register (id INTEGER PRIMARY KEY)", transaction);
+            create.ExecuteNonQuery();
+        }
+        else if (!IsTraining && marked)
+            throw new InvalidDataException("This is a training database. Open it from Settings > Training instead.");
         using var schema = Command("""
             CREATE TABLE IF NOT EXISTS products (
                 code TEXT NOT NULL UNIQUE COLLATE ITEM_CODE,
@@ -255,9 +276,9 @@ internal sealed partial class RegisterData : IDisposable
         long currentVersion = (long)version.ExecuteScalar()!;
         if (currentVersion > SchemaVersion)
             throw new InvalidDataException("This register database requires a newer version of kPOS.");
-        if (currentVersion == 0)
+        if (currentVersion == 0 && initialProducts is not null)
         {
-            foreach (Product product in Product.TrainingCatalog)
+            foreach (Product product in initialProducts)
                 WriteProduct(product, transaction);
         }
         if (currentVersion < 2)

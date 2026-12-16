@@ -148,7 +148,7 @@ public sealed class HomeManagementTests
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"kpos-management-{Guid.NewGuid():N}.db");
         public RegisterData Data { get; }
-        public Store() => Data = new(Path);
+        public Store() => Data = new(Path, Product.TrainingCatalog);
         public void Dispose() { Data.Dispose(); File.Delete(Path); }
     }
 }

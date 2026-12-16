@@ -64,7 +64,7 @@ public sealed class RegisterDataTests
     [TestMethod]
     public void CodesCannotCollideWithBarcodesOrTheQuantityCommand()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = new Product("new", "not-registered", "Test Product", "", 1m, 0, 0);
         Assert.IsNotNull(data.SaveProduct(product with { Code = "000000000101" }));
         Assert.IsNotNull(data.SaveProduct(product with { Barcode = "101" }));

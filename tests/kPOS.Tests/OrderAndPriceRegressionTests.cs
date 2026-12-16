@@ -11,7 +11,7 @@ public sealed class OrderAndPriceRegressionTests
     [TestMethod]
     public void OlderOpenOrdersAndTheirReceivedCountsRemainAvailable()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = data.ListProducts()[0];
         long vendor = data.SaveDistributor(null, new("Vendor"));
         var oldest = data.PlacePurchase(new(Guid.NewGuid(), vendor, "Old open order", null, "", [new(product.Barcode, 10)]));
@@ -33,7 +33,7 @@ public sealed class OrderAndPriceRegressionTests
     [TestMethod]
     public void PrimaryMultipackScanUsesEditedPriceWithoutChangingOtherPackPrices()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = data.ListProducts()[0];
         var sql = (SqliteConnection)typeof(RegisterData).GetField("connection", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(data)!;
         using var command = sql.CreateCommand();

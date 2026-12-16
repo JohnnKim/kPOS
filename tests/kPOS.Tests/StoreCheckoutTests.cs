@@ -142,7 +142,7 @@ public sealed class StoreCheckoutTests
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "kpos-tills-" + Guid.NewGuid().ToString("N") + ".db");
         public RegisterData Data { get; }
-        public Fixture() => Data = new(Path);
+        public Fixture() => Data = new(Path, Product.TrainingCatalog);
         public void Dispose() { Data.Dispose(); File.Delete(Path); }
     }
 }

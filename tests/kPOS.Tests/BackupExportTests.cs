@@ -18,7 +18,7 @@ public sealed class BackupExportTests
             var folders = new RegisterFolders(root.FullName);
             folders.Create();
             Guid orderId = Guid.NewGuid();
-            using (var data = new RegisterData(folders.Database))
+            using (var data = new RegisterData(folders.Database, Product.TrainingCatalog))
             {
                 var item = data.FindProduct("101")!;
                 long supplier = data.SaveDistributor(null, new("Distributor"));
@@ -70,7 +70,7 @@ public sealed class BackupExportTests
 
         try
         {
-            using var data = new RegisterData(database);
+            using var data = new RegisterData(database, Product.TrainingCatalog);
             var day = new DateTimeOffset(2026, 11, 12, 13, 0, 0, TimeSpan.Zero);
             var ticket = new Sale();
             ticket.Add(data.FindProduct("101")!, isCase: false);

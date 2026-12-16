@@ -38,7 +38,7 @@ public sealed class InvoiceAndSalesCountTests
     [STATestMethod]
     public void InvalidInvoiceCostStaysBlankAndCannotBeConfirmedWithTheSavedCost()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = data.ListProducts()[0];
         long vendor = data.SaveDistributor(null, new("Test vendor"));
         var order = data.PlacePurchase(new(Guid.NewGuid(), vendor, "INV-REVIEW", null, "", [new(product.Barcode, 8)]));
@@ -61,7 +61,7 @@ public sealed class InvoiceAndSalesCountTests
     [TestMethod]
     public void PrintedSalesCountMatchesCloseoutForSalesRefundsAndMixedTickets()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var time = new DateTimeOffset(2026, 11, 12, 18, 0, 0, TimeSpan.FromHours(-7));
         var day = DateOnly.FromDateTime(time.DateTime);
         void Check(long expected)

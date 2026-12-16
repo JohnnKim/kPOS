@@ -7,6 +7,8 @@ internal sealed partial class RegisterData
 {
     public int ResetTrainingDay(DateOnly day, RegisterFolders folders, string recoveryZip, DaySales expectedSales, DayCloseout? expectedCloseout)
     {
+        if (!IsTraining || !string.Equals(folders.Database, DatabasePath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only the active training register can reset a test day.");
         using var transaction = connection.BeginTransaction(deferred: false);
         if (GetDaySales(day, transaction) != expectedSales || ReadCloseout(day, transaction) != expectedCloseout)
             throw new InvalidOperationException("The selected day changed. Reopen the reset window and review its latest totals.");

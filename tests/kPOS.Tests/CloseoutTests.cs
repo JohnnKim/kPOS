@@ -108,7 +108,7 @@ public sealed class CloseoutTests
         {
             DateTimeOffset time = DateTimeOffset.Now;
             DateOnly day = DateOnly.FromDateTime(time.DateTime);
-            using (var before = new RegisterData(paths.Database))
+            using (var before = new RegisterData(paths.Database, Product.TrainingCatalog))
             {
                 before.SaveSettings(8.275m, 4);
                 var sale = new Sale();

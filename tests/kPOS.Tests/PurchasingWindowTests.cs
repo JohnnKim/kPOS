@@ -9,7 +9,7 @@ public sealed class PurchasingWindowTests
     [DataRow(true)]
     public void StockDialogNeverAppliesHalfAnEdit(bool concurrentDelivery)
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         string barcode = data.FindProduct("101")!.Barcode;
         using var window = OpenWorksheet(data);
         Controls(window).OfType<TextBox>().Single(x => x.PlaceholderText == "Find an item").Text = "Pale Ale";
@@ -34,7 +34,7 @@ public sealed class PurchasingWindowTests
     [TestMethod]
     public void RepeatedSaveAfterDraftConflictPreservesOtherTerminalQuantity()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         string barcode = data.FindProduct("101")!.Barcode;
         using var window = OpenWorksheet(data);
         Controls(window).OfType<TextBox>().Single(x => x.PlaceholderText == "Find an item").Text = "Pale Ale";
@@ -57,7 +57,7 @@ public sealed class PurchasingWindowTests
     [DataRow(8, true, 2)]
     public void SavingCaseDraftPreservesSellingUnits(int units, bool cases, int displayed)
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = data.FindProduct("101")!;
         Assert.IsNull(data.SaveCatalogProduct(product, product, new(Setup: new(OrderCases: true))));
         data.SaveDraftChecked([new(product.Barcode, units)]);
@@ -73,7 +73,7 @@ public sealed class PurchasingWindowTests
     [TestMethod]
     public void ReassignedVendorDuringConfirmationPreservesDraft()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = data.FindProduct("101")!;
         long alpha = data.SaveDistributor(null, new("Alpha"));
         long beta = data.SaveDistributor(null, new("Beta"));
@@ -107,7 +107,7 @@ public sealed class PurchasingWindowTests
     [TestMethod]
     public void OrderWorksheetKeepsDistributorsSeparateAndSavesButtonAndArrowEdits()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var first = data.FindProduct("101")!;
         var second = data.FindProduct("201")!;
         long alpha = data.SaveDistributor(null, new("Alpha"));
@@ -142,7 +142,7 @@ public sealed class PurchasingWindowTests
     [TestMethod]
     public void CurrentPromotionsOpensAndFillsItsTable()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var day = data.CurrentBusinessDate();
         data.SetPromotion([data.ListProducts()[0].Barcode], day, day, false, 10);
         using var window = new ItemSelectionForm(data, false) { Opacity = 0, ShowInTaskbar = false };
@@ -166,7 +166,7 @@ public sealed class PurchasingWindowTests
     [TestMethod]
     public void ReceivingHidesAndRestoresOrdersWithoutChangingTheirLines()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var item = data.FindProduct("101")!;
         long vendor = data.SaveDistributor(null, new("Distributor"));
         var order = data.PlacePurchase(new(Guid.NewGuid(), vendor, "HIDE-ORDER", null, "", [new(item.Barcode, 4)]));
@@ -192,7 +192,7 @@ public sealed class PurchasingWindowTests
     [TestMethod]
     public void PurchaseOrderAutosavesProfilesAndPreviewsWithoutASelectedDeliveryDate()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var item = data.FindProduct("101")!;
         long vendor = data.SaveDistributor(null, new("Distributor"));
         data.AssignDistributor(item.Barcode, vendor);
@@ -240,7 +240,7 @@ public sealed class PurchasingWindowTests
         string root=Directory.CreateTempSubdirectory("kpos-purchasing-ui-").FullName;
         try
         {
-            using var data=new RegisterData(":memory:");
+            using var data=new RegisterData(":memory:", Product.TrainingCatalog);
             var product=data.FindProduct("101")!;long vendor=data.SaveDistributor(null,new("Supplier"));
             data.PlacePurchase(new(Guid.NewGuid(),vendor,"LAYOUT-1",null,"",[new(product.Barcode,12)]));
             using var window=new PurchasingForm(PurchasingSource.Local(data),local:data,recoveryFile:Path.Combine(root,"recovery.json")){Opacity=0,ShowInTaskbar=false};
@@ -268,7 +268,7 @@ public sealed class PurchasingWindowTests
     [TestMethod]
     public void ProductCloneKeepsSetupButRequiresANewBarcodeAndStorageTabKeepsSaveVisible()
     {
-        using var data=new RegisterData(":memory:");var product=data.FindProduct("101")!;
+        using var data=new RegisterData(":memory:", Product.TrainingCatalog);var product=data.FindProduct("101")!;
         var details=new CatalogDetails("Brand","Beer",Setup:new(Bin:"A1",Par:24,Notes:"Cold"));Assert.IsNull(data.SaveCatalogProduct(product,product,details));
         using var window=new ProductEditorForm("",_=>null,product,data,clone:true){Opacity=0,ShowInTaskbar=false};window.Show();Application.DoEvents();
         var tabs=Controls(window).OfType<TabControl>().Single();tabs.SelectedIndex=1;Application.DoEvents();
@@ -285,7 +285,7 @@ public sealed class PurchasingWindowTests
         string root=Directory.CreateTempSubdirectory("kpos-purchase-recovery-").FullName;
         try
         {
-            using var data=new RegisterData(":memory:");string file=Path.Combine(root,"pending.json");
+            using var data=new RegisterData(":memory:", Product.TrainingCatalog);string file=Path.Combine(root,"pending.json");
             var request=new PlacePurchaseRequest(Guid.NewGuid(),1,"TEST",null,"",[new(data.ListProducts()[0].Barcode,2)]);
             TerminalRecovery.Write(file,new PurchasingPending(request));int attempts=0;
             var source=PurchasingSource.Local(data) with {Place=_=>{attempts++;return Task.FromException(rejected?new ArgumentException("Rejected"):new IOException("Connection lost"));}};

@@ -2,6 +2,16 @@
 
 [Back to kPOS](../README.md) · [Keyboard and hardware guide](Hardware-Testing.md) · [Additional tills](Store-Terminals.md)
 
+## Practice without changing store records
+
+In the development build, a new store starts with an empty catalog. Upgrades preserve all existing items and receipts, including sample items and any previous practice sales. Review those records before going live.
+
+Finish the current sale and stop hosting, then choose **Settings → Training → Open Training**. Look for **TRAINING** in the header. You can also launch `kPOS.exe --training` directly. Both open the same practice register under `%LOCALAPPDATA%\kPOS\Training` on a standard installation.
+
+The practice register starts with six sample products. Scan `000000000101` to try a sale. Receipt and drawer requests go to capture files. LAN connections, updates and directory changes are unavailable here. Close the practice window to return to the store.
+
+Practice records persist between sessions. **Settings → Training → Reset Test Day** saves a recovery backup and clears that practice day’s transactions and closeout. It leaves the catalog in place.
+
 ## Ring up a sale
 
 Scan a barcode or press **F3** to look up an item. **Not counted** means there is no opening count for that item. A recorded zero means the store has no units on hand.

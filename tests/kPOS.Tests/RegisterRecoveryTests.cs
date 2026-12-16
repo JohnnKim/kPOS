@@ -99,7 +99,7 @@ public sealed class RegisterRecoveryTests
             string export = Path.Combine(root, "export.zip");
             string path = Path.Combine(root, "download.zip");
             string restored = Path.Combine(root, "restored.db");
-            using var data = new RegisterData(source);
+            using var data = new RegisterData(source, Product.TrainingCatalog);
             var day = data.CurrentBusinessDate();
             var item = data.FindProduct("101")!;
             data.SaveInventoryEntry(item.Barcode, day, InventoryEntry.OpeningCount, 12);

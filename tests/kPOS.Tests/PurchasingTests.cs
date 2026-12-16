@@ -35,7 +35,7 @@ public sealed class PurchasingTests
     [TestMethod]
     public void OverLimitApprovalStaysPendingUntilDraftHasRoom()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         string barcode = data.FindProduct("101")!.Barcode;
         data.SaveDraftChecked([new(barcode, 999999)]);
         var request = data.SubmitHomeOrder(new(Guid.NewGuid(), barcode, 1));
@@ -50,7 +50,7 @@ public sealed class PurchasingTests
     [TestMethod]
     public void StockCodeAndBarcodeShareCountsAndConflictChecks()
     {
-        using var data = new RegisterData(":memory:");
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
         var product = data.FindProduct("101")!;
         var day = data.CurrentBusinessDate();
         data.SaveInventoryEntry(product.Barcode, day, InventoryEntry.OpeningCount, 12);
@@ -75,7 +75,7 @@ public sealed class PurchasingTests
     [TestMethod]
     public void OrdersAndPartialReceiptsAreAtomicAndRetriesCannotDuplicateStock()
     {
-        using var data=new RegisterData(":memory:");var p=data.FindProduct("101")!;var other=data.FindProduct("102")!;
+        using var data=new RegisterData(":memory:", Product.TrainingCatalog);var p=data.FindProduct("101")!;var other=data.FindProduct("102")!;
         var day=data.CurrentBusinessDate();data.SaveInventoryEntry(p.Barcode,day,InventoryEntry.OpeningCount,10);
         long vendor=data.SaveDistributor(null,new("Supplier"));
         Assert.IsNull(data.SaveCatalogProduct(p,p,new("Brand","Beer","V1",1.231m,vendor,Setup:new(Bin:"A2",Par:24,Notes:"Keep cool"))));
@@ -109,7 +109,7 @@ public sealed class PurchasingTests
     [TestMethod]
     public void CancelKeepsReceivedStockAndConcurrentEditsAreRejected()
     {
-        using var data=new RegisterData(":memory:");var p=data.FindProduct("101")!;
+        using var data=new RegisterData(":memory:", Product.TrainingCatalog);var p=data.FindProduct("101")!;
         long vendor=data.SaveDistributor(null,new("Supplier"));data.SaveDraftChecked([new(p.Barcode,3,0)]);
         Assert.ThrowsExactly<InvalidOperationException>(()=>data.SaveDraftChecked([new(p.Barcode,9,0)]));
         var order=data.PlacePurchase(new(Guid.NewGuid(),vendor,"PO-2",null,"",[new(p.Barcode,3)]));

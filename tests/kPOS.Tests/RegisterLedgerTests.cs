@@ -11,7 +11,7 @@ public sealed class RegisterLedgerTests
     [TestMethod]
     public void SaleReplayPreservesTenderAndItemSnapshotsInTheDailyTotals()
     {
-        using var records = new RegisterData(":memory:");
+        using var records = new RegisterData(":memory:", Product.TrainingCatalog);
         var ticket = new Sale();
         Product product = records.FindProduct("101")!;
         ticket.Add(product, isCase: false);
@@ -55,7 +55,7 @@ public sealed class RegisterLedgerTests
         {
             DateTimeOffset time = DateTimeOffset.Now;
             DateOnly day = DateOnly.FromDateTime(time.DateTime);
-            using (var records = new RegisterData(folders.Database))
+            using (var records = new RegisterData(folders.Database, Product.TrainingCatalog))
             {
                 Assert.AreEqual(8, records.ChangeSeconds);
                 records.ChangeSeconds = 3;

@@ -15,7 +15,7 @@ public sealed class CatalogConflictTests
         string root = Directory.CreateTempSubdirectory("kpos-catalog-conflict-").FullName;
         try
         {
-            using var first = new RegisterData(Path.Combine(root, "register.db"));
+            using var first = new RegisterData(Path.Combine(root, "register.db"), Product.TrainingCatalog);
             using var second = new RegisterData(Path.Combine(root, "register.db"));
             var product = first.FindProduct("101")!;
             using var editor = new ProductEditorForm(product.Barcode, _ => null, product, first) { Opacity = 0, ShowInTaskbar = false };
