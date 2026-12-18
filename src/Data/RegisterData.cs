@@ -23,16 +23,15 @@ internal sealed partial class RegisterData : IDisposable
     public static RegisterData OpenTraining(RegisterFolders folders) =>
         new(folders.Database, readOnly: false, training: true, initialProducts: Product.TrainingCatalog);
 
-    private RegisterData(string databasePath, bool readOnly, bool initialize = true,
+    private RegisterData(string databasePath, bool readOnly, bool terminal = false,
         bool training = false, IReadOnlyList<Product>? initialProducts = null)
     {
         RejectEmptyDatabase(databasePath);
         DatabasePath = databasePath;
-        IsTraining = training;
         connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,
-            Mode = readOnly ? SqliteOpenMode.ReadOnly : initialize ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : terminal ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
             DefaultTimeout = 5,
             ForeignKeys = true,
             Pooling = false
@@ -42,8 +41,17 @@ internal sealed partial class RegisterData : IDisposable
         {
             connection.Open();
             connection.CreateCollation("ITEM_CODE", StringComparer.OrdinalIgnoreCase.Compare);
-            if (!readOnly && initialize)
+            if (terminal || readOnly)
+            {
+                IsTraining = HasTrainingMarker();
+                if (terminal && IsTraining)
+                    throw new InvalidOperationException("Terminal connections require a store database. Close Training and open the store register.");
+            }
+            else
+            {
+                IsTraining = training;
                 Initialize(initialProducts);
+            }
         }
         catch
         {
@@ -236,12 +244,19 @@ internal sealed partial class RegisterData : IDisposable
 
     public void Dispose() => connection.Dispose();
 
+    internal static RegisterData OpenReportConnection(string path) => new(path, readOnly: true);
+
+    private bool HasTrainingMarker(SqliteTransaction? transaction = null)
+    {
+        using var marker = Command("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='training_register')", transaction);
+        return (long)marker.ExecuteScalar()! != 0;
+    }
+
     private void Initialize(IReadOnlyList<Product>? initialProducts)
     {
         using var transaction = connection.BeginTransaction(deferred: false);
         // Older databases may contain real sales even when the sample catalog is present.
-        using var marker = Command("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='training_register')", transaction);
-        bool marked = (long)marker.ExecuteScalar()! != 0;
+        bool marked = HasTrainingMarker(transaction);
         if (IsTraining && !marked)
         {
             using var existing = Command("SELECT COUNT(*) FROM sqlite_master", transaction);

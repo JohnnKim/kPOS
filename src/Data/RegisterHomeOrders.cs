@@ -10,7 +10,7 @@ internal sealed partial class RegisterData
 {
     // Each API operation owns a connection. The register's UI connection stays on its UI thread.
     internal static RegisterData OpenHomeConnection(string path, bool readOnly = true) =>
-        new(path, readOnly, initialize: false);
+        new(path, readOnly, terminal: true);
 
     private void CreateHomeOrders(SqliteTransaction transaction)
     {

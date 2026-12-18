@@ -339,7 +339,7 @@ internal sealed class RecordsForm : PosForm
             await Task.Run(() =>
             {
                 Directory.CreateDirectory(directory);
-                using var records = RegisterData.OpenHomeConnection(databasePath);
+                using var records = RegisterData.OpenReportConnection(databasePath);
                 records.ArchiveDay(day, destination);
             });
             if (!IsDisposed)

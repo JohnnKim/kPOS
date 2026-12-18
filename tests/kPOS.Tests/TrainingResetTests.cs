@@ -7,6 +7,25 @@ namespace Kpos.Tests;
 public sealed class TrainingResetTests
 {
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void TerminalConnectionsRejectTrainingDatabases(bool readOnly)
+    {
+        string root = Directory.CreateTempSubdirectory("kpos-training-host-").FullName;
+        try
+        {
+            var folders = new RegisterFolders(root);
+            folders.Create();
+            using var practice = RegisterData.OpenTraining(folders);
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+            {
+                using var terminal = RegisterData.OpenHomeConnection(folders.Database, readOnly);
+            });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
     public void PracticeResetCannotAffectExistingStoreWithIdenticalSampleItems()
     {
         string root = Directory.CreateTempSubdirectory("kpos-isolation-").FullName;
@@ -82,7 +101,8 @@ public sealed class TrainingResetTests
         string archiveFolder = Path.Combine(folders.DailyArchives, "2026", "08");
         Directory.CreateDirectory(archiveFolder);
         string dailyZip = Path.Combine(archiveFolder, "2026-08-15_closeout.zip");
-        data.ArchiveDay(day, dailyZip);
+        using (var reports = RegisterData.OpenReportConnection(folders.Database))
+            reports.ArchiveDay(day, dailyZip);
         string recoveryZip = Path.Combine(folders.Backups, "recovery.zip");
         string restored = Path.Combine(root, "restored.db");
 
@@ -106,7 +126,8 @@ public sealed class TrainingResetTests
             Assert.IsTrue(File.Exists(Path.Combine(folders.Backups, "recovery", Path.GetFileName(dailyZip))));
             using (var backup = ZipFile.OpenRead(recoveryZip))
                 backup.GetEntry("Database/register.db")!.ExtractToFile(restored);
-            using var recovered = RegisterData.OpenHomeConnection(restored, readOnly: true);
+            using var recovered = RegisterData.OpenReportConnection(restored);
+            Assert.IsTrue(recovered.IsTraining);
             Assert.AreEqual(1L, recovered.GetDaySales(day).Count);
             Assert.AreEqual(2m, recovered.GetDaySales(day).Expenses);
             Assert.AreEqual("Training", recovered.ReadCloseout(day)?.Notes);
