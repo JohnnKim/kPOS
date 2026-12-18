@@ -50,7 +50,7 @@ internal sealed class HomeTerminalHost : IAsyncDisposable
     }
 
     public static async Task<HomeTerminalHost> StartAsync(string databasePath, IPAddress address, int port,
-        CancellationToken cancellationToken = default, bool checkoutEnabled = false)
+        CancellationToken cancellationToken = default, bool checkoutEnabled = false, string? webKey = null)
     {
         if (!IsPrivateAddress(address) || port is < 1024 or > 65535)
             throw new ArgumentException("Choose a loopback, local network, or private VPN IPv4 address and port 1024–65535.");
@@ -73,6 +73,7 @@ internal sealed class HomeTerminalHost : IAsyncDisposable
         string storeToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         byte[] expectedStoreToken = System.Text.Encoding.ASCII.GetBytes("Bearer " + storeToken);
         var connections = new HostConnections(checkoutEnabled);
+        var web = new Storefront(databasePath, webKey, port);
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options =>
@@ -81,6 +82,7 @@ internal sealed class HomeTerminalHost : IAsyncDisposable
             options.Limits.MaxRequestBodySize = 131072;
             options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
             options.Limits.MaxConcurrentConnections = 64;
+            if (web.Enabled) options.Listen(IPAddress.Loopback, Storefront.Port);
             options.Listen(address, port, listen =>
             {
                 listen.Protocols = HttpProtocols.Http1;
@@ -92,6 +94,11 @@ internal sealed class HomeTerminalHost : IAsyncDisposable
         {
             context.Response.Headers.CacheControl = "no-store";
             byte[] supplied = System.Text.Encoding.ASCII.GetBytes(context.Request.Headers.Authorization.ToString());
+            if (web.Enabled && context.Connection.LocalPort == Storefront.Port)
+            {
+                await web.HandleAsync(context, supplied);
+                return;
+            }
             bool remote = CryptographicOperations.FixedTimeEquals(expectedToken, supplied);
             bool store = checkoutEnabled && CryptographicOperations.FixedTimeEquals(expectedStoreToken, supplied);
             if (!remote && !store)

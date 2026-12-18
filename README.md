@@ -31,6 +31,7 @@ For either connection, start **Reports → Host Terminal** on the main store PC 
 
 ## Reference
 
+- [Website stock and order holds](docs/Storefront.md)
 - [Keyboard shortcuts and hardware checks](docs/Hardware-Testing.md)
 - [Purchasing, reports and backups](docs/Register.md#order-and-receive-stock)
 - [Build, test and navigate the source](CONTRIBUTING.md)

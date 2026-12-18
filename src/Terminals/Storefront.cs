@@ -1,0 +1,122 @@
+using Microsoft.AspNetCore.Http;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Kpos;
+
+internal sealed record WebLine(string Barcode, int Qty, long Cents);
+internal sealed record WebOrder(Guid Id, WebLine[] Lines);
+internal sealed record WebStock(string Barcode, long Qty, long Cents);
+internal sealed class Storefront
+{
+    internal const int Port = 48171;
+    private readonly string database;
+    private readonly byte[] authorization;
+    internal bool Enabled => authorization.Length != 0;
+
+    internal Storefront(string path, string? key, int hostPort)
+    {
+        database = path;
+        if (!string.IsNullOrEmpty(key) && (key.Length != 64 || !key.All(Uri.IsHexDigit) || hostPort == Port))
+            throw new ArgumentException("Use 64 hex digits for KPOS_WEB_KEY and leave port 48171 free.");
+        authorization = string.IsNullOrEmpty(key) ? [] : Encoding.ASCII.GetBytes("Bearer " + key);
+    }
+
+    internal async Task HandleAsync(HttpContext context, byte[] supplied)
+    {
+        var response = context.Response;
+        if (!Enabled || !CryptographicOperations.FixedTimeEquals(authorization, supplied))
+        {
+            response.StatusCode = 401;
+            return;
+        }
+        var request = context.Request;
+        switch (request.Method, request.Path.Value)
+        {
+            case ("GET", "/stock"):
+                using (var data = RegisterData.OpenHomeConnection(database))
+                    await response.WriteAsJsonAsync(data.WebAvailability());
+                break;
+            case ("POST", "/hold"):
+                WebOrder? order;
+                try { order = await request.ReadFromJsonAsync<WebOrder>(); }
+                catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    response.StatusCode = 400;
+                    return;
+                }
+                using (var data = RegisterData.OpenHomeConnection(database, false))
+                    response.StatusCode = order != null && data.TryWebHold(order) ? 204 : 409;
+                break;
+            case ("DELETE", "/hold") when Guid.TryParse(request.Query["id"], out var id):
+                using (var data = RegisterData.OpenHomeConnection(database, false))
+                    data.ReleaseWebHold(id);
+                response.StatusCode = 204;
+                break;
+            default:
+                response.StatusCode = 404;
+                break;
+        }
+    }
+}
+
+internal sealed partial class RegisterData
+{
+    // Holds only reduce online availability. The register owns all physical movements.
+    internal WebStock[] WebAvailability(Microsoft.Data.Sqlite.SqliteTransaction? transaction = null)
+    {
+        var day = OpenBusinessDate(DateOnly.FromDateTime(DateTime.Today), transaction);
+        var held = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        using var exists = Command("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_holds'", transaction);
+        if (exists.ExecuteScalar() != null)
+        {
+            using var query = Command("SELECT barcode, sum(qty) FROM web_holds WHERE expires > unixepoch() GROUP BY barcode", transaction);
+            using var rows = query.ExecuteReader();
+            while (rows.Read()) held[rows.GetString(0)] = rows.GetInt64(1);
+        }
+        return ReadOrderItems(day, day, day, transaction).Select(x => new WebStock(x.Product.Barcode,
+            Math.Max(0, (x.OnHand ?? 0) - held.GetValueOrDefault(x.Product.Barcode)),
+            (long)(x.Product.UnitPrice * 100))).ToArray();
+    }
+
+    internal bool TryWebHold(WebOrder order)
+    {
+        if (order.Id == Guid.Empty || order.Lines is not { Length: > 0 and <= 100 } ||
+            order.Lines.Any(x => x == null || string.IsNullOrWhiteSpace(x.Barcode) || x.Qty is < 1 or > 100 || x.Cents <= 0) ||
+            order.Lines.DistinctBy(x => x.Barcode, StringComparer.OrdinalIgnoreCase).Count() != order.Lines.Length)
+            return false;
+
+        using var tx = connection.BeginTransaction(deferred: false);
+        using var setup = Command("""
+            CREATE TABLE IF NOT EXISTS web_holds (
+                id TEXT NOT NULL, barcode TEXT NOT NULL COLLATE ITEM_CODE, qty INTEGER NOT NULL,
+                expires INTEGER NOT NULL, PRIMARY KEY(id, barcode)
+            );
+            DELETE FROM web_holds WHERE expires <= unixepoch();
+            """, tx);
+        setup.ExecuteNonQuery();
+        using var duplicate = Command("SELECT 1 FROM web_holds WHERE id=$id", tx);
+        duplicate.Parameters.AddWithValue("$id", order.Id.ToString());
+        if (duplicate.ExecuteScalar() != null) return false;
+        var stock = WebAvailability(tx).ToDictionary(x => x.Barcode, StringComparer.OrdinalIgnoreCase);
+        foreach (var line in order.Lines)
+        {
+            if (!stock.TryGetValue(line.Barcode, out var item) || item.Qty < line.Qty || item.Cents != line.Cents)
+                return false;
+            using var insert = Command("INSERT INTO web_holds VALUES ($id,$barcode,$qty,unixepoch()+1800)", tx);
+            insert.Parameters.AddWithValue("$id", order.Id.ToString());
+            insert.Parameters.AddWithValue("$barcode", item.Barcode);
+            insert.Parameters.AddWithValue("$qty", line.Qty);
+            insert.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return true;
+    }
+
+    internal void ReleaseWebHold(Guid id)
+    {
+        using var release = Command("DELETE FROM web_holds WHERE id=$id");
+        release.Parameters.AddWithValue("$id", id.ToString());
+        release.ExecuteNonQuery();
+    }
+}

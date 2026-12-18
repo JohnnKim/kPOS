@@ -49,6 +49,9 @@ internal sealed partial class RegisterData
     public DateOnly CurrentBusinessDate() => OpenBusinessDate(DateOnly.FromDateTime(DateTime.Today));
 
     public IReadOnlyList<OrderItem> ReadOrderItems(DateOnly start, DateOnly end, DateOnly asOf)
+        => ReadOrderItems(start, end, asOf, null);
+
+    private IReadOnlyList<OrderItem> ReadOrderItems(DateOnly start, DateOnly end, DateOnly asOf, SqliteTransaction? transaction)
     {
         if (start > end || end > asOf)
             throw new ArgumentOutOfRangeException(nameof(end));
@@ -99,7 +102,7 @@ internal sealed partial class RegisterData
             LEFT JOIN purchase_distributors vendor ON vendor.id = mapping.distributor_id
             WHERE p.archived = 0
             ORDER BY p.description COLLATE NOCASE, p.barcode
-            """);
+            """, transaction);
         query.Parameters.AddWithValue("$start", Day(start));
         query.Parameters.AddWithValue("$end", Day(end));
         query.Parameters.AddWithValue("$now", Day(asOf));
