@@ -9,7 +9,7 @@ kPOS is a Windows point-of-sale system for independent liquor stores. Ring up sa
 
 ![kPOS training register showing four sample items, the sale total, and keyboard shortcuts](docs/images/register.png)
 
-**Before going live**, complete the [store acceptance checklist](docs/Store-Acceptance.md). The development build separates store and [training registers](docs/Register.md#practice-without-changing-store-records). The published v0.1.2 installer still shares records. Never use Reset Test Day on that version with real sales.
+**Before going live**, complete the [store acceptance checklist](docs/Store-Acceptance.md). Version 0.1.3 separates store and [training registers](docs/Register.md#practice-without-changing-store-records). Version 0.1.2 shares records. Never use Reset Test Day on that version with real sales.
 
 ## Set up a register
 

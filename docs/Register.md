@@ -4,7 +4,7 @@
 
 ## Practice without changing store records
 
-In the development build, a new store starts with an empty catalog. Upgrades preserve all existing items and receipts, including sample items and any previous practice sales. Review those records before going live.
+In version 0.1.3, a new store starts with an empty catalog. Upgrades preserve all existing items and receipts, including sample items and any previous practice sales. Review those records before going live.
 
 Finish the current sale and stop hosting, then choose **Settings → Training → Open Training**. Look for **TRAINING** in the header. You can also launch `kPOS.exe --training` directly. Both open the same practice register under `%LOCALAPPDATA%\kPOS\Training` on a standard installation.
 
