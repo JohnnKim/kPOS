@@ -8,6 +8,29 @@ namespace Kpos.Tests;
 public sealed class StorefrontTests
 {
     [TestMethod]
+    public void StoreMatchesCheckoutAcrossOverlappingAndExpiredOffers()
+    {
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
+        var p = data.ListProducts().First(x => x.UnitPrice > 1m);
+        var day = data.CurrentBusinessDate();
+        data.SaveInventoryEntry(p.Barcode, day, InventoryEntry.OpeningCount, 3);
+        WebStock Stock() => data.WebAvailability().Single(x => x.Barcode == p.Barcode);
+        var original = Stock().Cents;
+        data.SetPromotion([p.Barcode], day.AddDays(-2), day.AddDays(-1), true, .01m);
+        data.SetPromotion([p.Barcode], day.AddDays(1), day.AddDays(2), true, .01m);
+        Assert.AreEqual(original, Stock().Cents);
+        data.SetPromotion([p.Barcode], day, day, false, 12.75m);
+        Assert.AreEqual((long)(data.CheckoutProduct(p).UnitPrice * 100), Stock().Cents);
+        Assert.IsTrue(Stock().Cents < original);
+        data.SetPromotion([p.Barcode], day.AddDays(-1), day, true, .25m);
+        Assert.AreEqual(25L, Stock().Cents);
+        Assert.AreEqual(original, Stock().RegularCents);
+        data.SetPromotion([p.Barcode], day.AddDays(-1), day, true, .50m);
+        Assert.IsFalse(data.TryWebHold(new(Guid.NewGuid(), [new(p.Barcode, 1, 25)])));
+        Assert.IsTrue(data.TryWebHold(new(Guid.NewGuid(), [new(p.Barcode, 1, 50)])));
+    }
+
+    [TestMethod]
     public void HoldsAreAtomicAndOnlyReduceOnlineStock()
     {
         using var data = new RegisterData(":memory:", Product.TrainingCatalog);

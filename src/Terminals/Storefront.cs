@@ -6,7 +6,7 @@ namespace Kpos;
 
 internal sealed record WebLine(string Barcode, int Qty, long Cents);
 internal sealed record WebOrder(Guid Id, WebLine[] Lines);
-internal sealed record WebStock(string Barcode, long Qty, long Cents);
+internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents);
 internal sealed class Storefront
 {
     internal const int Port = 48171;
@@ -74,8 +74,27 @@ internal sealed partial class RegisterData
             using var rows = query.ExecuteReader();
             while (rows.Read()) held[rows.GetString(0)] = rows.GetInt64(1);
         }
-        return ReadOrderItems(day, day, day, transaction).Select(x => new WebStock(x.Product.Barcode,
+        // Read active offers once per stock snapshot, including overlaps.
+        var items = ReadOrderItems(day, day, day, transaction);
+        var products = items.ToDictionary(x => x.Product.Barcode, x => x.Product, StringComparer.OrdinalIgnoreCase);
+        var prices = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        using var offers = Command("""
+            SELECT p.barcode, p.fixed_price, p.value FROM promotions p
+            LEFT JOIN product_details d ON d.barcode=p.barcode
+            WHERE $day BETWEEN p.starts AND p.ends
+              AND coalesce(json_extract(d.settings_json, '$.DiscountAllowed'), 1) != 0
+            """, transaction);
+        offers.Parameters.AddWithValue("$day", Day(day));
+        using var active = offers.ExecuteReader();
+        while (active.Read())
+        {
+            if (!products.TryGetValue(active.GetString(0), out var product)) continue;
+            decimal price = PromotionPrice(product, active.GetBoolean(1), active.GetInt64(2));
+            prices[product.Barcode] = Math.Min(prices.GetValueOrDefault(product.Barcode, product.UnitPrice), price);
+        }
+        return items.Select(x => new WebStock(x.Product.Barcode,
             Math.Max(0, (x.OnHand ?? 0) - held.GetValueOrDefault(x.Product.Barcode)),
+            (long)(prices.GetValueOrDefault(x.Product.Barcode, x.Product.UnitPrice) * 100),
             (long)(x.Product.UnitPrice * 100))).ToArray();
     }
 

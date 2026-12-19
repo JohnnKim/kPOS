@@ -119,6 +119,13 @@ internal sealed partial class RegisterData
         return row.IsDBNull(8) ? product : product with { ScannedBarcode=code, SellingUnits=row.GetInt32(8), UnitPrice=row.GetInt64(9)/100m };
     }
 
+    private static decimal PromotionPrice(Product product, bool fixedPrice, long amount)
+    {
+        decimal value = amount / 100m;
+        return fixedPrice ? value * product.SellingUnits
+            : product.UnitPrice - MoneyMath.Up(product.UnitPrice * value / 100);
+    }
+
     internal Product CheckoutProduct(Product product, SqliteTransaction? transaction = null)
     {
         var day = OpenBusinessDate(DateOnly.FromDateTime(DateTime.Now), transaction);
@@ -139,8 +146,7 @@ internal sealed partial class RegisterData
         decimal best = product.UnitPrice;
         while (rows.Read())
         {
-            decimal value = rows.GetInt64(1) / 100m;
-            decimal candidate = rows.GetBoolean(0) ? value * product.SellingUnits : product.UnitPrice - MoneyMath.Up(product.UnitPrice * value / 100);
+            decimal candidate = PromotionPrice(product, rows.GetBoolean(0), rows.GetInt64(1));
             best = Math.Min(best, candidate);
         }
         return product with { UnitPrice = best };
