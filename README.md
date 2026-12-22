@@ -9,13 +9,16 @@ kPOS is a Windows point-of-sale system for independent liquor stores. Ring up sa
 
 ![kPOS training register showing four sample items, the sale total, and keyboard shortcuts](docs/images/register.png)
 
-**Before going live**, complete the [store acceptance checklist](docs/Store-Acceptance.md). Version 0.1.3 separates store and [training registers](docs/Register.md#practice-without-changing-store-records). Version 0.1.2 shares records. Never use Reset Test Day on that version with real sales.
+**Before going live**, complete the [store acceptance checklist](docs/Store-Acceptance.md). Version 0.1.3 and later separate store and [training registers](docs/Register.md#practice-without-changing-store-records). Version 0.1.2 shares records. Never use Reset Test Day on that version with real sales.
+
+[Register setup](#set-up-a-register) · [Pair checkout and remote PCs](#pair-another-pc) · [Pair the website](#pair-the-website-with-kpos-on-the-store-pc)
 
 ## Set up a register
 
 1. Run **kPOS-Setup.exe** on a 64-bit Windows PC. Choose the installation folder and whether to add a desktop shortcut. Setup includes the .NET runtime. A new store can start without an existing database.
 2. Open **Item Lookup** with **F3** to check stock, or **Catalog** with **F8** to manage products. For an existing LiquorPOS catalog, follow the [import steps](docs/Register.md#import-a-liquorpos-catalog).
 3. Open **Settings → Printer / Drawer**. Start with capture mode to check receipt output before connecting devices.
+4. Check taxes in **Settings**, verify prices and counts, and run a practice sale in [Training](docs/Register.md#practice-without-changing-store-records) before using the store register.
 
 To update, use **Settings → Updates → Check for Updates → Install and Restart**. Updates are manual. kPOS backs up the database before a schema upgrade.
 
@@ -28,6 +31,49 @@ To update, use **Settings → Updates → Check for Updates → Install and Rest
 | Home or office | [Reports → Remote Connection](docs/Home-Terminal.md) | Review sales, check availability, manage orders and download backups. |
 
 For either connection, start **Reports → Host Terminal** on the main store PC first. Connected tills need the host online to complete checkout. Card payments are processed on a separate payment terminal.
+
+## Pair another PC
+
+Install the same kPOS version on both PCs. The **host** is the store computer with the live database. Use a private store network for checkout and a private VPN connection for off-site access. Keep pairing details private.
+
+1. On the store PC, open **Reports → Host Terminal** (**Ctrl+Shift+H**). Select the store PC’s address reachable from the other PC. `127.0.0.1` works only on the same computer.
+2. For extra tills, check **Allow Store Checkout** before selecting **Start Host**. For management only, leave checkout disabled. Keep the host window open.
+3. Choose the matching row below. Transfer the copied pairing details privately to the other PC.
+
+| Purpose | Store PC | Other PC |
+| --- | --- | --- |
+| Extra till | **Copy Store Pairing** | **Reports → LAN Connect** → name the lane (for example, Till 2) → **Paste Store Pairing** → **Connect to Host** |
+| Home or office management | **Copy Remote Pairing** | **Reports → Remote Connection** (**Ctrl+Shift+J**) → **Paste Pairing Details** → **Connect / Refresh** |
+
+4. Verify the store name and business date, then compare an item’s price and quantity with the main PC. Repeat for each additional lane using a distinct station name. Configure the printer and drawer separately at each lane.
+
+If pairing fails, confirm the host is still running, the address is reachable and the pairing type matches the window. Copy fresh details from the running host. A manager connection cannot ring sales. Never open the store database directly over a shared drive.
+
+## Pair the website with kPOS on the store PC
+
+Use **kPOS 0.1.4 or later** and **Mountain Dew Liquor Server v1.0.2 or later** under the same Windows account. The website starts its own stock connection. You can close the register and Host Terminal after setup. Leave the website server running.
+
+1. Install [kPOS](https://github.com/JohnnKim/kPOS/releases/latest/download/kPOS-Setup.exe) and open the store register once. Check the store catalog, prices and counts in **Item Lookup**. If upgrading, stop the website first and back up both the register and the website data folder.
+2. Download the Windows x64 ZIP from [Mountain Dew Liquor Server releases](https://github.com/JohnnKim/mountain-dew/releases/latest). Extract **all** files into a permanent folder. Run **Start Store.cmd** once to create the private data folder. Stop it with **Ctrl+C** before editing files.
+3. Paste `%LOCALAPPDATA%\Mountain Dew Liquor\Server` into File Explorer. In that folder, open `products.csv` to find each website SKU. Match it with the **barcode** in the kPOS catalog. Check flavor, bottle or can, volume and pack count. A single bottle and a case need separate matches.
+4. Create `mapping.csv` in that same private folder. Use plain text or import both spreadsheet columns as text to keep leading zeros. Copy the header below and replace the example with real pairs, one per line. Use each SKU and barcode only once. Leave uncertain products out. Unmapped products cannot be ordered while linked.
+
+   ```csv
+   sku,barcode
+   SK-0123,001234567890
+   ```
+
+5. Run **Start Store with kPOS.cmd** from the extracted folder. It remembers the map and creates a private website key if needed. Keep the console open. Future starts can use **Start Store.cmd**. Use **Automatic Start.cmd** to enable or disable launch at Windows sign-in.
+6. Open [the local storefront](http://127.0.0.1:4000). Compare a mapped product’s price and stock with **F3** in kPOS. Check a promotion if available. In [the catalog status response](http://127.0.0.1:4000/api/catalog), look for `"linked":true` and `"mode":"ready"`. Check again after closing the register. Allow a few seconds for refresh.
+
+**Before taking orders**, finish [admin sign-in and order email setup](https://github.com/JohnnKim/mountain-dew#start-the-windows-server). A confirmed online request holds stock against other website orders for 30 minutes. In-store sales can still use those units. Set goods aside and ring the sale once at pickup or delivery.
+
+**Troubleshooting**
+
+- **Missing map** — Check the filename is `mapping.csv`, not `mapping.csv.txt`. Use the private Server folder, outside the extracted program folder. If you previously configured a custom `kposMapFile`, check that path too.
+- **Link unavailable** — Open the installed kPOS once under the same Windows account. Stop any manual website listener using port 48171, then restart **Start Store with kPOS.cmd**. Keep this port private. Never paste LAN or remote pairing credentials into website settings.
+- **Stock confirmation needed** — During a connection outage, a recent snapshot can support callback requests for up to 15 minutes. These requests reserve nothing. Check stock and contact the customer before fulfillment. After that window the site allows browsing only until reconnection.
+- **Upgrading or restoring** — Stop the server first. Back up the private Server folder and kPOS data separately. Extract the new server into a fresh folder, launch it as the same user and repeat step 6. If you moved the launcher, recreate the sign-in shortcut with **Automatic Start.cmd**.
 
 ## Reference
 
