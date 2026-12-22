@@ -5,6 +5,37 @@ namespace Kpos.Tests;
 public sealed class ScalingLayoutTests
 {
     [TestMethod]
+    [DataRow(500)]
+    [DataRow(600)]
+    public void ReplacementConfirmationFitsBeforeAndAfterSelection(int width)
+    {
+        using var form = new CatalogConfirmationForm(new DateOnly(2026,12,22)){Opacity=0,ShowInTaskbar=false};
+        form.Show();
+        form.ClientSize = new Size(width,form.ClientSize.Height);
+        var controls = Children(form).ToArray();
+        var check = controls.OfType<CheckBox>().Single();
+        var entry = controls.OfType<TextBox>().Single();
+        var import = controls.OfType<Button>().Single(b=>b.Text=="Import");
+        foreach (bool replace in new[]{false,true,false})
+        {
+            check.Checked = replace;
+            Application.DoEvents();
+            Assert.AreEqual(replace,entry.Enabled);
+            Assert.AreEqual(!replace,import.Enabled);
+            Assert.AreEqual("",entry.Text);
+            Assert.IsTrue(check.Width >= check.PreferredSize.Width);
+            Assert.IsTrue(entry.Height >= entry.PreferredHeight);
+            foreach(var control in new Control[]{check,entry,import})
+                Assert.IsTrue(form.RectangleToScreen(form.ClientRectangle).Contains(control.Parent!.RectangleToScreen(control.Bounds)),control.GetType().Name);
+            if (replace)
+            {
+                entry.Text = "DELETE ALL DATA";
+                Assert.IsTrue(import.Enabled);
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void PromotionRowsUseCurrentTemplateAfterResizing(bool labels)

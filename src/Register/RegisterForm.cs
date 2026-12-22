@@ -881,40 +881,12 @@ internal sealed partial class RegisterForm : PosForm
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         string inventory = picker.FileName;
         picker.Title = "Select vendor.txt"; picker.FileName = "vendor.txt";
-    if (picker.ShowDialog(this) != DialogResult.OK) return;
-    var day = data.CurrentBusinessDate();
-using var dialog = new PosForm { Text = "Import catalog", StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16) };
-var layout = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Dock = DockStyle.Fill };
-var prompt = new Label { AutoSize = true, MaximumSize = new Size(460, 0), Text = $"Import these products and vendors with opening stock on {day:d}?", Margin = new Padding(0, 0, 0, 10) };
-var deleteAll = new CheckBox { AutoSize = true, MaximumSize = new Size(460, 0), Text = "Delete all current data before importing (products, sales, vendors, orders, and history)", Margin = new Padding(0, 0, 0, 8) };
-var confirmLabel = new Label { AutoSize = true, MaximumSize = new Size(460, 0), Text = "Type DELETE ALL DATA to enable replacing all current data.", Visible = false, Margin = new Padding(0, 4, 0, 4) };
-var confirmation = new TextBox { Width = 460, Visible = false, Margin = new Padding(0, 0, 0, 12) };
-var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0) };
-var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
-var import = new Button { Text = "Import", DialogResult = DialogResult.OK, AutoSize = true };
-buttons.Controls.Add(cancel);
-buttons.Controls.Add(import);
-void UpdateConfirmState()
-{
-bool replace = deleteAll.Checked;
-confirmLabel.Visible = replace;
-confirmation.Visible = replace;
-if (!replace) confirmation.Clear();
-import.Enabled = !replace || confirmation.Text == "DELETE ALL DATA";
-}
-deleteAll.CheckedChanged += (_, _) => UpdateConfirmState();
-confirmation.TextChanged += (_, _) => UpdateConfirmState();
-layout.Controls.Add(prompt);
-layout.Controls.Add(deleteAll);
-layout.Controls.Add(confirmLabel);
-layout.Controls.Add(confirmation);
-layout.Controls.Add(buttons);
-dialog.Controls.Add(layout);
-dialog.AcceptButton = import;
-dialog.CancelButton = cancel;
-if (dialog.ShowDialog(this) != DialogResult.OK) return;
-bool replaceAllData = deleteAll.Checked;
-if (replaceAllData && MessageBox.Show(this, "Permanently delete all current products, sales, closeouts, vendors, orders, and history before importing? A recovery backup will be saved first.", "Import catalog", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        var day = data.CurrentBusinessDate();
+        using var dialog = new CatalogConfirmationForm(day);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        bool replaceAllData = dialog.ReplaceAll;
+        if (replaceAllData && MessageBox.Show(this, "Permanently delete all current products, sales, closeouts, vendors, orders, and history before importing? A recovery backup will be saved first.", "Import catalog", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 try
 {
 UseWaitCursor = true;

@@ -64,13 +64,13 @@ internal class PosForm : Form
                 child.Margin = new Padding(child.Margin.Left, inset, child.Margin.Right, inset);
             }
         }
-        if (this is CloseoutForm or BackupOptionsForm)
+        if (this is CloseoutForm or BackupOptionsForm or CatalogConfirmationForm)
         {
             // These dialogs use native DPI-aware auto-sized tables.
             var dialogLayout = Controls.OfType<TableLayoutPanel>().Single();
             Rectangle work = Screen.FromControl(Owner ?? this).WorkingArea;
             Size frame = Size - ClientSize;
-            int width = Math.Min(LogicalToDeviceUnits(this is BackupOptionsForm ? 810 : 950), work.Width - frame.Width);
+            int width = Math.Min(LogicalToDeviceUnits(this is CatalogConfirmationForm ? 600 : this is BackupOptionsForm ? 810 : 950), work.Width - frame.Width);
             ClientSize = new Size(width, Math.Min(work.Height - frame.Height,
                 dialogLayout.GetPreferredSize(new Size(width, 0)).Height + Padding.Vertical + 4));
             return;
