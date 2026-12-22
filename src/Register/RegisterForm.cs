@@ -556,7 +556,7 @@ internal sealed partial class RegisterForm : PosForm
 
     private void ConfigureTicket()
     {
-        PosView.Grid(ticket, 14, 46);
+        PosView.Grid(ticket, 13, 30);
         ticket.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.False;
         ticket.Columns.Add("Line", "#");
         ticket.Columns["Line"]!.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
@@ -573,12 +573,25 @@ internal sealed partial class RegisterForm : PosForm
         ticket.Columns.Add("Extended", "Amount");
         PosView.FitTicketColumns(ticket, "Description", "Quantity", "Price", "Discount", "Extended");
         ticket.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
-        ticket.RowTemplate.Height = 56;
+        ticket.Columns["Description"]!.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
+        ticket.RowTemplate.MinimumHeight = 2;
+        ticket.SizeChanged += (_, _) => FitSaleRows();
         ticket.ShowCellToolTips = true;
         foreach (DataGridViewColumn column in ticket.Columns)
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
         foreach (string name in new[] { "Quantity", "Price", "Discount", "Extended" })
             PosView.AmountColumn(ticket, name, name == "Extended" ? 14 : 12);
+    }
+
+    internal void FitSaleRows()
+    {
+        const int lines = 15;
+        int available = ticket.ClientSize.Height - ticket.ColumnHeadersHeight;
+        if (available < lines * 2) return;
+        int height = available / lines;
+        ticket.RowTemplate.Height = height;
+        foreach (DataGridViewRow row in ticket.Rows)
+            if (row.Height != height) row.Height = height;
     }
 
     private void FocusScanner()
@@ -1071,9 +1084,9 @@ finally { UseWaitCursor = false; }
             if (line.IsCase)
                 description += $"  ·  Case of {line.Product.UnitsPerCase}";
 
-            if(line.Quantity < 0) description += "  ·  RETURN";
+            if(line.Quantity < 0) description = "RETURN  ·  " + description;
             bool taxVoid = current.TaxExempt || line.TaxExempt;
-            if(taxVoid) description += "  ·  TAX VOID";
+            if(taxVoid) description = "TAX VOID  ·  " + description;
             int index = ticket.Rows.Add(ticket.Rows.Count + 1, description, line.Product.Size, line.Quantity, Sale.Money(line.Price),
                 line.DiscountRate == 0 ? "" : line.DiscountRate.ToString("0.##", CultureInfo.InvariantCulture),
                 Sale.Money(line.Extended));

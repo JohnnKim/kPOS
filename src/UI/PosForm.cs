@@ -249,6 +249,7 @@ internal class PosForm : Form
             proportional.Apply(factor);
             canvas.Size = new Size(this is RegisterForm ? viewport.ClientSize.Width : (int)Math.Round(minimumCanvas.Width * factor),
                 (int)Math.Round(minimumCanvas.Height * factor));
+            if (this is RegisterForm register) register.FitSaleRows();
             var offset = viewport.AutoScrollPosition;
             canvas.Location = new Point(canvas.Width <= viewport.ClientSize.Width ? (viewport.ClientSize.Width - canvas.Width) / 2 : offset.X,
                 canvas.Height <= viewport.ClientSize.Height ? (viewport.ClientSize.Height - canvas.Height) / 2 : offset.Y);

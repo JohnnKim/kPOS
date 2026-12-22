@@ -5,6 +5,37 @@ namespace Kpos.Tests;
 public sealed class ScalingLayoutTests
 {
     [TestMethod]
+    public void CurrentSaleScrollsOnlyAfterFifteenDistinctItems()
+    {
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
+        using var window = new RegisterForm(data,new RegisterFolders(Path.GetTempPath()))
+            {Opacity=0,ShowInTaskbar=false,WindowState=FormWindowState.Normal};
+        window.Show();
+        var grid = Children(window).OfType<DataGridView>().Single();
+        var scroll = grid.Controls.OfType<VScrollBar>().Single();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var sale = (Sale)typeof(RegisterForm).GetField("sale",flags)!.GetValue(window)!;
+        var refresh = typeof(RegisterForm).GetMethod("RefreshTicket",flags)!;
+        for (int i=1;i<=16;i++)
+        {
+            sale.Add(Product.TrainingCatalog[0] with {Code=$"P{i}", Barcode=$"SKU{i}",
+                Description=$"Product {i} with a long name that would otherwise wrap onto multiple lines"},false);
+            refresh.Invoke(window,[i-1]);
+            if (i<15) continue;
+            foreach(var size in new[]{new Size(1280,720),new Size(1920,1080),new Size(1366,768),new Size(1024,768)})
+            {
+                window.Size=size;
+                Application.DoEvents();
+                string detail=$"{size} items={i}, rows={grid.DisplayedRowCount(false)}, grid={grid.ClientSize}, height={grid.Rows[0].Height}, font={grid.DefaultCellStyle.Font!.Height}";
+                Assert.AreEqual(i==16,scroll.Visible,detail);
+                Assert.AreEqual(15,grid.DisplayedRowCount(false),detail);
+                Assert.IsTrue(grid.Rows[0].Height>=grid.DefaultCellStyle.Font.Height,detail);
+                Assert.IsTrue(grid.Rows[i-1].Displayed,detail);
+            }
+        }
+    }
+
+    [TestMethod]
     public void CheckoutKeepsLongReceiptsCompactWithoutClippingWrappedItems()
     {
         var sale = new Sale();
