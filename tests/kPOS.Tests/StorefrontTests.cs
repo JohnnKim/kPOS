@@ -53,6 +53,61 @@ public sealed class StorefrontTests
     }
 
     [TestMethod]
+    public async Task BackgroundProcessStopsWhenWebsiteServerClosesItsPipe()
+    {
+        var root = Directory.CreateTempSubdirectory("kpos-web-worker-");
+        var folders = new RegisterFolders(root.FullName);
+        folders.Create();
+        var settings = Path.Combine(root.FullName,"folder.txt");
+        File.WriteAllText(settings,root.FullName);
+        using (var db = new RegisterData(folders.Database, Product.TrainingCatalog)) { }
+        var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"kPOS.exe"),"--website-host")
+        {
+            UseShellExecute=false, RedirectStandardInput=true, CreateNoWindow=true
+        };
+        string key = new string('b',64);
+        start.Environment["KPOS_WEB_KEY"]=key;
+        start.Environment["KPOS_TEST_WORKER_SETTINGS"]=settings;
+        using var worker = System.Diagnostics.Process.Start(start)!;
+        try
+        {
+            using var http = new HttpClient();
+            http.DefaultRequestHeaders.Authorization = new("Bearer",key);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (!WebsiteWorker.Active && !worker.HasExited) await Task.Delay(100,timeout.Token);
+            Assert.IsFalse(worker.HasExited,worker.HasExited ? worker.ExitCode.ToString() : "");
+            Assert.AreEqual(HttpStatusCode.OK,(await http.GetAsync($"http://127.0.0.1:{Storefront.Port}/stock",timeout.Token)).StatusCode);
+            worker.StandardInput.Close();
+            await worker.WaitForExitAsync(timeout.Token);
+            Assert.AreEqual(0,worker.ExitCode);
+        }
+        finally
+        {
+            if (!worker.HasExited) { worker.Kill(); await worker.WaitForExitAsync(); }
+            root.Delete(true);
+        }
+    }
+
+    [TestMethod]
+    public async Task IndependentWorkerServesOnlyAuthenticatedWebsiteRequests()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"worker-{Guid.NewGuid():N}.db");
+        var key = new string('b',64);
+        try
+        {
+            using (var data = new RegisterData(path,Product.TrainingCatalog)) { }
+            await using var app = await WebsiteWorker.StartAsync(path,key);
+            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{Storefront.Port}") };
+            Assert.AreEqual(HttpStatusCode.Unauthorized,(await http.GetAsync("stock")).StatusCode);
+            http.DefaultRequestHeaders.Authorization = new("Bearer",key);
+            Assert.AreEqual(HttpStatusCode.OK,(await http.GetAsync("stock")).StatusCode);
+            Assert.AreEqual(HttpStatusCode.NotFound,(await http.GetAsync("api/status")).StatusCode);
+            await app.StopAsync();
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
     public async Task WebsiteCanHoldButCannotUseTerminalOperations()
     {
         var path = Path.Combine(Path.GetTempPath(), $"shop-{Guid.NewGuid():N}.db");

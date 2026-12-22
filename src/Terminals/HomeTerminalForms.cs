@@ -155,7 +155,7 @@ internal sealed class HomeHostForm : PosForm
             if (host is null)
             {
                 HomeTerminalHost started = await HomeTerminalHost.StartAsync(data.DatabasePath,
-                    IPAddress.Parse(address.Text), (int)port.Value, closing.Token, checkoutEnabled: allowCheckout.Checked, webKey: Environment.GetEnvironmentVariable("KPOS_WEB_KEY"));
+                    IPAddress.Parse(address.Text), (int)port.Value, closing.Token, checkoutEnabled: allowCheckout.Checked, webKey: WebsiteWorker.Active ? null : Environment.GetEnvironmentVariable("KPOS_WEB_KEY"));
                 if (IsDisposed) { await started.DisposeAsync(); return; }
                 host = started; HostingChanged?.Invoke();
                 url.Text = host.Url;

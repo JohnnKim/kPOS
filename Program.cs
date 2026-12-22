@@ -18,6 +18,11 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--website-host"])
+        {
+            Environment.ExitCode = WebsiteWorker.RunAsync().GetAwaiter().GetResult();
+            return;
+        }
         ApplicationConfiguration.Initialize();
 
         if (args is ["--training"])
@@ -149,6 +154,8 @@ internal static class Program
 #endif
 
                 data = new RegisterData(folders.Database);
+                if (InstallationExecutable is not null && settings == RegisterInstallation.SettingsPath)
+                    WebsiteWorker.MarkCompatible(folders, InstallationExecutable);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or SqliteException or InvalidDataException or System.ComponentModel.Win32Exception)
             {
