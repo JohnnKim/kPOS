@@ -8,6 +8,32 @@ namespace Kpos.Tests;
 public sealed class StorefrontTests
 {
     [TestMethod]
+    public void ReplacingCatalogDoesNotCarryWebsiteHoldsIntoReusedBarcodes()
+    {
+        using var db = new RegisterData(":memory:", Product.TrainingCatalog);
+        var day = db.CurrentBusinessDate();
+        var item = db.FindProduct("101")!;
+        db.SaveInventoryEntry(item.Barcode,day,InventoryEntry.OpeningCount,4);
+        Assert.IsTrue(db.TryWebHold(new(Guid.NewGuid(),[new(item.Barcode,2,1199)])));
+        var folder = Directory.CreateTempSubdirectory("kpos-replace-");
+        try
+        {
+            string products = Path.Combine(folder.FullName,"products.txt");
+            string vendors = Path.Combine(folder.FullName,"vendors.txt");
+            var row = new string[72];
+            row[0]=item.Barcode; row[1]="New catalog"; row[4]="12oz";
+            row[8]="6"; row[9]="1"; row[10]="3.50"; row[11]="2"; row[15]="8"; row[69]="SKU1";
+            File.WriteAllText(products,string.Join(",",row));
+            var vendor = new string[18];
+            vendor[1]="Test Vendor";
+            File.WriteAllText(vendors,string.Join(",",vendor));
+            db.ImportLegacyCatalog(products,vendors,day,replaceAllData:true);
+            Assert.AreEqual(8L,db.WebAvailability().Single().Qty);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
     public void StoreMatchesCheckoutAcrossOverlappingAndExpiredOffers()
     {
         using var data = new RegisterData(":memory:", Product.TrainingCatalog);

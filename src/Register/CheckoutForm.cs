@@ -313,15 +313,20 @@ internal sealed class CheckoutForm : PosForm
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
             RowHeadersVisible = false, TabStop = false
         };
-        PosView.Grid(grid);
+        PosView.Grid(grid, rowHeight: 38);
+        grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(2, 0, 2, 0);
+        grid.DefaultCellStyle.Padding = new Padding(3, 0, 3, 0);
         grid.Columns.Add("Item", "Item");
         grid.Columns.Add("Size", "Size");
         grid.Columns["Size"]!.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
         grid.Columns["Size"]!.MinimumWidth = 70;
         grid.Columns.Add("Quantity", "Qty");
-        grid.Columns.Add("UnitPrice", "Unit Price");
+        grid.Columns.Add("UnitPrice", "Price");
+        grid.Columns["UnitPrice"]!.ToolTipText = "Unit price";
         grid.Columns.Add("Extended", "Amount");
         PosView.FitTicketColumns(grid, "Item", "Quantity", "UnitPrice", "Extended");
+        // Keep short lines compact while still wrapping full descriptions.
+        grid.RowTemplate.MinimumHeight = 30;
         foreach (DataGridViewColumn column in grid.Columns)
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
         PosView.AmountColumn(grid, "UnitPrice", 12);

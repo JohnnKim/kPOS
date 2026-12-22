@@ -61,7 +61,12 @@ internal sealed partial class RegisterData
             stmt.ExecuteNonQuery();
         }
         if (replaceAllData)
-                Run("DELETE FROM sale_lines; DELETE FROM sales; DELETE FROM day_closeouts; DELETE FROM drawer_expenses; DELETE FROM purchase_receivings; DELETE FROM purchase_lines; DELETE FROM purchase_orders; DELETE FROM order_draft; DELETE FROM inventory_receipts; DELETE FROM inventory_counts; DELETE FROM home_order_requests; DELETE FROM terminal_sales; DELETE FROM terminal_quotes; DELETE FROM promotions; DELETE FROM scan_aliases; DELETE FROM price_history; DELETE FROM distributor_items; DELETE FROM product_details; DELETE FROM legacy_inventory; DELETE FROM legacy_vendors; DELETE FROM purchase_distributors; DELETE FROM products;");
+        {
+            // Holds are created lazily and belong to the catalog being replaced.
+            using var holds = Command("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_holds'", tx);
+            if (holds.ExecuteScalar() != null) Run("DELETE FROM web_holds;");
+            Run("DELETE FROM sale_lines; DELETE FROM sales; DELETE FROM day_closeouts; DELETE FROM drawer_expenses; DELETE FROM purchase_receivings; DELETE FROM purchase_lines; DELETE FROM purchase_orders; DELETE FROM order_draft; DELETE FROM inventory_receipts; DELETE FROM inventory_counts; DELETE FROM home_order_requests; DELETE FROM terminal_sales; DELETE FROM terminal_quotes; DELETE FROM promotions; DELETE FROM scan_aliases; DELETE FROM price_history; DELETE FROM distributor_items; DELETE FROM product_details; DELETE FROM legacy_inventory; DELETE FROM legacy_vendors; DELETE FROM purchase_distributors; DELETE FROM products;");
+        }
         var vendorIds = new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
         int number = 0;
         foreach (var row in vendors)

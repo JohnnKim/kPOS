@@ -573,7 +573,7 @@ internal sealed partial class RegisterForm : PosForm
         ticket.Columns.Add("Extended", "Amount");
         PosView.FitTicketColumns(ticket, "Description", "Quantity", "Price", "Discount", "Extended");
         ticket.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
-        ticket.RowTemplate.Height = 64;
+        ticket.RowTemplate.Height = 56;
         ticket.ShowCellToolTips = true;
         foreach (DataGridViewColumn column in ticket.Columns)
             column.SortMode = DataGridViewColumnSortMode.NotSortable;

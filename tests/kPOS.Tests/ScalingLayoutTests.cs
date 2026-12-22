@@ -5,6 +5,36 @@ namespace Kpos.Tests;
 public sealed class ScalingLayoutTests
 {
     [TestMethod]
+    public void CheckoutKeepsLongReceiptsCompactWithoutClippingWrappedItems()
+    {
+        var sale = new Sale();
+        for (int i=0; i<60; i++)
+            sale.Add(Product.TrainingCatalog[0] with {
+                Code = i.ToString(), Barcode = $"SKU{i}",
+                Description = i==1 ? "A much longer product description that should wrap to additional lines" : $"Item {i}"
+            }, false);
+        using var window = new CheckoutForm(sale,sale.GetTotals(0m),8,_=>{},maximize:false)
+            {Opacity=0,ShowInTaskbar=false};
+        window.Show();
+        var grid = Children(window).OfType<DataGridView>().Single();
+        foreach (var size in new[]{new Size(1150,690),new Size(960,600),new Size(1366,768)})
+        {
+            window.ClientSize = size;
+            grid.FirstDisplayedScrollingRowIndex = 0;
+            Application.DoEvents();
+            Assert.AreEqual(60,grid.Rows.Count);
+            Assert.IsTrue(grid.Rows[0].Height>=grid.DefaultCellStyle.Font!.Height);
+            Assert.IsTrue(grid.Rows[1].Height>grid.Rows[0].Height);
+            Assert.IsTrue(grid.Rows[1].Height>=grid.Rows[1].GetPreferredHeight(1,DataGridViewAutoSizeRowMode.AllCellsExceptHeader,true));
+            grid.FirstDisplayedScrollingRowIndex = 2;
+            Application.DoEvents();
+            Assert.IsTrue(grid.DisplayedRowCount(false)>=12, $"Too few standard lines at {size}");
+            grid.FirstDisplayedScrollingRowIndex = 59;
+            Assert.IsTrue(grid.Rows[59].Displayed);
+        }
+    }
+
+    [TestMethod]
     [DataRow(500)]
     [DataRow(600)]
     public void ReplacementConfirmationFitsBeforeAndAfterSelection(int width)

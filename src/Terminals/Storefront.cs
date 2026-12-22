@@ -65,6 +65,15 @@ internal sealed partial class RegisterData
     // Holds only reduce online availability. The register owns all physical movements.
     internal WebStock[] WebAvailability(Microsoft.Data.Sqlite.SqliteTransaction? transaction = null)
     {
+        // The separate website worker can overlap a sale, receipt or price change.
+        // Read the business day, holds, counts and offers from one SQLite snapshot.
+        if (transaction is null)
+        {
+            using var snapshot = connection.BeginTransaction(deferred: true);
+            var stock = WebAvailability(snapshot);
+            snapshot.Commit();
+            return stock;
+        }
         var day = OpenBusinessDate(DateOnly.FromDateTime(DateTime.Today), transaction);
         var held = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         using var exists = Command("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_holds'", transaction);
