@@ -2,7 +2,7 @@
 
 ## Automatic link on the store PC
 
-Open the installed register once after updating. Put a verified mapping.csv in the Windows website server data folder. Stop the server and run **Start Store with kPOS.cmd** once. The website starts a separate local stock worker and retries after worker failures. Closing the register or Host Terminal leaves this worker running. Stop the website server before moving the database or restoring a backup.
+Open the installed register once after updating. The website pairs exact matches automatically unless you have supplied a verified mapping.csv. Stop the server and run **Start Store with kPOS.cmd** once. The website starts a separate local stock worker and retries after worker failures. Closing the register or Host Terminal leaves this worker running. Stop the website server before moving the database or restoring a backup.
 
 **Automatic Start.cmd** optionally launches the server at Windows sign-in. It does not install a system service. LAN checkout and remote connections still require Host Terminal.
 
@@ -22,6 +22,11 @@ Review scheduled offers in **Set Promotions > Current promotions** in kPOS. Canc
 
 ## Order holds
 
-Online availability uses the same counts, receipts, sales and returns as ordering. An unknown count is unavailable. A successful request holds units against other online orders for 30 minutes in the register database. The hold does not change physical inventory or prevent a cashier from selling the item. Set the goods aside when the email arrives and ring them up once at fulfillment.
+Online availability uses the same counts, receipts, sales and returns as ordering. An unknown count is unavailable. A successful request holds units against other online orders for 60 minutes for pickups and 24 hours for deliveries in the register database. The hold does not change physical inventory or prevent a cashier from selling the item. Set the goods aside when the email arrives and ring them up once at fulfillment.
 
 See the [website setup and barcode mapping instructions](https://github.com/JohnnKim/mountain-dew#automatic-kpos-connection-on-the-same-pc). Stopping a manual host interrupts live stock updates.
+
+
+### Website pickup and delivery
+
+Use **Reports > Pickup & Delivery** (Ctrl+Shift+O) on the host register. Current orders show the reference, customer, hold deadline, items, notes and delivery information. History shows completed, cancelled and expired orders. Ring up a sale once, then mark it completed. Cancelling or expiring a hold releases online availability without changing physical counts. Offline stock checks arrive by email and do not reserve merchandise.

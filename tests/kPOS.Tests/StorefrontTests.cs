@@ -8,6 +8,57 @@ namespace Kpos.Tests;
 public sealed class StorefrontTests
 {
     [TestMethod]
+    public void MissedPickupExpiresWithoutCreatingPhysicalStock()
+    {
+        var root=Directory.CreateTempSubdirectory("kpos-expiry-");
+        try
+        {
+            var file=Path.Combine(root.FullName,"pickup.db");
+            using var db=new RegisterData(file,Product.TrainingCatalog);
+            var p=db.FindProduct("101")!;
+            db.SaveInventoryEntry(p.Barcode,db.CurrentBusinessDate(),InventoryEntry.OpeningCount,4);
+            var order=new WebOrder(Guid.NewGuid(),[new(p.Barcode,2,1199)],"Pickup");
+            Assert.IsTrue(db.TryWebHold(order));
+            Assert.AreEqual(2L,db.WebAvailability().Single(x=>x.Barcode==p.Barcode).Qty);
+            using(var sql=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+file+";Pooling=False"))
+            {
+                sql.Open();
+                sql.CreateCollation("ITEM_CODE",StringComparer.OrdinalIgnoreCase.Compare);
+                using var age=sql.CreateCommand();
+                age.CommandText="UPDATE online_orders SET expires=unixepoch()-1;UPDATE web_holds SET expires=unixepoch()-1;";
+                age.ExecuteNonQuery();
+            }
+            Assert.AreEqual(4L,db.WebAvailability().Single(x=>x.Barcode==p.Barcode).Qty);
+            Assert.AreEqual(0,db.OnlineOrders(false).Count);
+            Assert.AreEqual("Expired",db.OnlineOrders(true).Single().Status);
+            Assert.IsFalse(db.CloseOnlineOrder(order.Id,true));
+            Assert.AreEqual(4L,db.WebAvailability().Single(x=>x.Barcode==p.Barcode).Qty);
+        }
+        finally {root.Delete(true);}
+    }
+
+    [TestMethod]
+    public void OnlinePickupAndDeliveryReleaseOnlyTheirOwnHolds()
+    {
+        using var db=new RegisterData(":memory:",Product.TrainingCatalog);
+        var p=db.FindProduct("101")!;
+        db.SaveInventoryEntry(p.Barcode,db.CurrentBusinessDate(),InventoryEntry.OpeningCount,4);
+        var pickup=new WebOrder(Guid.NewGuid(),[new(p.Barcode,1,1199)],"John");
+        var delivery=pickup with {Id=Guid.NewGuid(),Delivery=true};
+        Assert.IsTrue(db.TryWebHold(pickup));
+        Assert.IsTrue(db.TryWebHold(delivery));
+        var row=db.OnlineOrders(false).Single(x=>x.Id==pickup.Id);
+        Assert.AreEqual(60d,(row.HoldUntil-row.Received).TotalMinutes,0.1);
+        Assert.IsTrue(db.CloseOnlineOrder(pickup.Id,false));
+        Assert.IsFalse(db.CloseOnlineOrder(pickup.Id,true));
+        Assert.IsFalse(db.TryWebHold(pickup));
+        Assert.AreEqual(3L,db.WebAvailability().Single(x=>x.Barcode==p.Barcode).Qty);
+        Assert.IsTrue(db.CloseOnlineOrder(delivery.Id,true));
+        Assert.AreEqual(2,db.OnlineOrders(true).Count);
+        Assert.AreEqual(0,db.OnlineOrders(false).Count);
+    }
+
+    [TestMethod]
     public void NamedWebsiteSaleIsAtomicAndUsesCheckoutPrices()
     {
         using var data = new RegisterData(":memory:", Product.TrainingCatalog);

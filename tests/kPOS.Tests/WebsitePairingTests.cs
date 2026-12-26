@@ -10,7 +10,9 @@ public sealed class WebsitePairingTests
 {
     // Point KPOS_TEST_SITE at an extracted Windows storefront package.
     [TestMethod]
-    public async Task StorefrontLauncherTracksRegisterAndReservesOnlineOrders()
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task StorefrontLauncherTracksRegisterAndReservesOnlineOrders(bool manual)
     {
         var site = Environment.GetEnvironmentVariable("KPOS_TEST_SITE");
         if (string.IsNullOrEmpty(site)) Assert.Inconclusive("Requires the companion Windows server package.");
@@ -34,8 +36,8 @@ public sealed class WebsitePairingTests
         listener.Stop();
         string origin = $"http://127.0.0.1:{port}";
         File.WriteAllText(Path.Combine(home,"settings.json"),JsonSerializer.Serialize(new { port, siteOrigin=origin, smtpAppPassword="test-only" }));
-        File.WriteAllText(Path.Combine(home,"products.csv"),"sku,name,price,inventory\nA,Test,99,123\nB,Unmapped,1,5");
-        File.WriteAllText(Path.Combine(home,"mapping.csv"),"sku,barcode\nA,000000000101");
+        File.WriteAllText(Path.Combine(home,"products.csv"),"sku,name,container_size,price,inventory\nA,Pale Ale,6 \u00d7 12 oz,99,123\nB,Unmapped,,1,5");
+        if(manual) File.WriteAllText(Path.Combine(home,"mapping.csv"),"sku,barcode\nA,000000000101");
         // Replace outbound mail and route the framework-dependent worker to the test installation.
         File.WriteAllText(Path.Combine(home,"isolate.cjs"),"""
             const path=require('node:path'), fs=require('node:fs');
@@ -112,6 +114,8 @@ public sealed class WebsitePairingTests
             for(int i=0;i<2;i++) (await http.PostAsJsonAsync("/api/order",order)).EnsureSuccessStatusCode();
             Assert.AreEqual("1",File.ReadAllText(Path.Combine(home,"sent")));
             await Check(4);
+            Assert.AreEqual("Test",db.OnlineOrders(false).Single().Customer);
+            Assert.AreEqual(5.13m,db.OnlineOrders(false).Single().Total);
             db.SaveInventoryEntry(beer.Barcode,day,InventoryEntry.Received,3);
             await Check(7);
             var offer = new { name="Sunday Sale", start=day, end=day, fixedPrice=true, value=375,

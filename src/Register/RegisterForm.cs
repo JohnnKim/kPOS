@@ -240,6 +240,11 @@ internal sealed partial class RegisterForm : PosForm
         shortcuts.Add(Keys.Control | Keys.P, ViewTransactions);
         AddCommand(reports, "&End of Day…", Keys.Control | Keys.E, ViewCloseout);
         AddCommand(reports, "&Daily Reports…", Keys.Control | Keys.R, ViewRecords);
+        AddCommand(reports, "Pickup && Delivery...", Keys.Control | Keys.Shift | Keys.O, () =>
+        {
+            using var dialog = new OnlineOrdersForm(data);
+            dialog.ShowDialog(this);
+        });
         AddCommand(reports, "&Orders…", Keys.Control | Keys.O, ViewOrders);
         AddCommand(reports, "Export &Backup…", Keys.Control | Keys.B, ExportBackup);
         if (!data.IsTraining)

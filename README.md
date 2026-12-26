@@ -51,28 +51,22 @@ If pairing fails, confirm the host is still running, the address is reachable an
 
 ## Pair the website with kPOS on the store PC
 
-Use **kPOS 0.1.4 or later** and **Mountain Dew Liquor Server v1.0.2 or later** under the same Windows account. The website starts its own stock connection. You can close the register and Host Terminal after setup. Leave the website server running.
+Use **kPOS 0.1.7 or later** and **Mountain Dew Liquor Server v1.0.15 or later** under the same Windows account. The website starts its own stock connection. You can close the register and Host Terminal after setup. Leave the website server running.
 
 1. Install [kPOS](https://github.com/JohnnKim/kPOS/releases/latest/download/kPOS-Setup.exe) and open the store register once. Check the store catalog, prices and counts in **Item Lookup**. If upgrading, stop the website first and back up both the register and the website data folder.
 2. Download the Windows x64 ZIP from [Mountain Dew Liquor Server releases](https://github.com/JohnnKim/mountain-dew/releases/latest). Extract **all** files into a permanent folder. Run **Start Store.cmd** once to create the private data folder. Stop it with **Ctrl+C** before editing files.
-3. Paste `%LOCALAPPDATA%\Mountain Dew Liquor\Server` into File Explorer. In that folder, open `products.csv` to find each website SKU. Match it with the **barcode** in the kPOS catalog. Check flavor, bottle or can, volume and pack count. A single bottle and a case need separate matches.
-4. Create `mapping.csv` in that same private folder. Use plain text or import both spreadsheet columns as text to keep leading zeros. Copy the header below and replace the example with real pairs, one per line. Use each SKU and barcode only once. Leave uncertain products out. Unmapped products cannot be ordered while linked.
-
-   ```csv
-   sku,barcode
-   SK-0123,001234567890
-   ```
-
+3. Run **Link Email.cmd** in the website package to verify the order and admin inbox.
+4. Import inventory.txt and vendor.txt in kPOS if you have not already imported the catalog. Automatic pairing uses unique item identifiers or exact product names and sizes. An existing mapping.csv takes precedence.
 5. Run **Start Store with kPOS.cmd** from the extracted folder. It remembers the map and creates a private website key if needed. Keep the console open. Future starts can use **Start Store.cmd**. Use **Automatic Start.cmd** to enable or disable launch at Windows sign-in.
 6. Open [the local storefront](http://127.0.0.1:4000). Compare a mapped product’s price and stock with **F3** in kPOS. Check a promotion if available. In [the catalog status response](http://127.0.0.1:4000/api/catalog), look for `"linked":true` and `"mode":"ready"`. Check again after closing the register. Allow a few seconds for refresh.
 
 **Named sales** require updated builds of both programs. Open kPOS once before restarting the paired server. Website administrators can then use **Account > Set promotions**. Review or cancel the offers under **Current promotions** in kPOS. See [named sales](docs/Storefront.md#named-sales).
 
-**Before taking orders**, finish [admin sign-in and order email setup](https://github.com/JohnnKim/mountain-dew#start-the-windows-server). A confirmed online request holds stock against other website orders for 30 minutes. In-store sales can still use those units. Set goods aside and ring the sale once at pickup or delivery.
+**Before taking orders**, finish [admin sign-in and order email setup](https://github.com/JohnnKim/mountain-dew#start-the-windows-server). A confirmed online request holds stock against other website orders for 60 minutes for pickups and 24 hours for deliveries. In-store sales can still use those units. Set goods aside and ring the sale once at pickup or delivery.
 
 **Troubleshooting**
 
-- **Missing map** — Check the filename is `mapping.csv`, not `mapping.csv.txt`. Use the private Server folder, outside the extracted program folder. If you previously configured a custom `kposMapFile`, check that path too.
+- **Optional manual map** — Check the filename is `mapping.csv`, not `mapping.csv.txt`. Use the private Server folder, outside the extracted program folder. If you previously configured a custom `kposMapFile`, check that path too.
 - **Link unavailable** — Open the installed kPOS once under the same Windows account. Stop any manual website listener using port 48171, then restart **Start Store with kPOS.cmd**. Keep this port private. Never paste LAN or remote pairing credentials into website settings.
 - **Stock confirmation needed** — During a connection outage, a recent snapshot can support callback requests for up to 15 minutes. These requests reserve nothing. Check stock and contact the customer before fulfillment. After that window the site allows browsing only until reconnection.
 - **Upgrading or restoring** — Stop the server first. Back up the private Server folder and kPOS data separately. Extract the new server into a fresh folder, launch it as the same user and repeat step 6. If you moved the launcher, recreate the sign-in shortcut with **Automatic Start.cmd**.
@@ -86,3 +80,8 @@ Use **kPOS 0.1.4 or later** and **Mountain Dew Liquor Server v1.0.2 or later** u
 - [Open issues](https://github.com/JohnnKim/kPOS/issues) · [Release history](https://github.com/JohnnKim/kPOS/releases)
 
 The app targets Windows 10 version 1809 and later on x64. The automated Windows build runs on Windows Server. Test the intended Windows version, router, printer and drawer before using a live register.
+
+
+### Website pickup and delivery
+
+Use **Reports > Pickup & Delivery** (Ctrl+Shift+O) on the host register. Current orders show the reference, customer, hold deadline, items, notes and delivery information. History shows completed, cancelled and expired orders. Ring up a sale once, then mark it completed. Cancelling or expiring a hold releases online availability without changing physical counts. Offline stock checks arrive by email and do not reserve merchandise.

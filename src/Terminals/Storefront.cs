@@ -5,8 +5,9 @@ using System.Text;
 namespace Kpos;
 
 internal sealed record WebLine(string Barcode, int Qty, long Cents);
-internal sealed record WebOrder(Guid Id, WebLine[] Lines);
-internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents, string? SaleName = null);
+internal sealed record WebOrder(Guid Id, WebLine[] Lines, string? Customer = null, bool Delivery = false,
+    string? Phone = null, string? Address = null, string? Notes = null, long TotalCents = 0);
+internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents, string? SaleName = null, string? Code = null, string? Name = null, string? Size = null);
 internal sealed record WebPromotionItem(string Barcode, long RegularCents);
 internal sealed record WebPromotion(string Name, DateOnly Start, DateOnly End, bool FixedPrice, int Value, WebPromotionItem[] Items);
 internal sealed class Storefront
@@ -136,7 +137,7 @@ internal sealed partial class RegisterData
         return items.Select(x => new WebStock(x.Product.Barcode,
             Math.Max(0, (x.OnHand ?? 0) - held.GetValueOrDefault(x.Product.Barcode)),
             (long)(prices.GetValueOrDefault(x.Product.Barcode, x.Product.UnitPrice) * 100),
-            (long)(x.Product.UnitPrice * 100), names.GetValueOrDefault(x.Product.Barcode))).ToArray();
+            (long)(x.Product.UnitPrice * 100), names.GetValueOrDefault(x.Product.Barcode), x.Product.Code, x.Product.Description, x.Product.Size)).ToArray();
     }
 
     internal bool TryWebHold(WebOrder order)
@@ -155,28 +156,95 @@ internal sealed partial class RegisterData
             DELETE FROM web_holds WHERE expires <= unixepoch();
             """, tx);
         setup.ExecuteNonQuery();
-        using var duplicate = Command("SELECT 1 FROM web_holds WHERE id=$id", tx);
+        EnsureOnlineOrders(tx);
+        using var duplicate = Command("SELECT 1 FROM web_holds WHERE id=$id UNION ALL SELECT 1 FROM online_orders WHERE id=$id", tx);
         duplicate.Parameters.AddWithValue("$id", order.Id.ToString());
         if (duplicate.ExecuteScalar() != null) return false;
         var stock = WebAvailability(tx).ToDictionary(x => x.Barcode, StringComparer.OrdinalIgnoreCase);
+        var details = new List<string>();
+        long expires = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (order.Delivery ? 86400 : 3600);
         foreach (var line in order.Lines)
         {
             if (!stock.TryGetValue(line.Barcode, out var item) || item.Qty < line.Qty || item.Cents != line.Cents)
                 return false;
-            using var insert = Command("INSERT INTO web_holds VALUES ($id,$barcode,$qty,unixepoch()+1800)", tx);
+            details.Add($"{line.Qty} x {item.Name} {item.Size}  [{item.Barcode}]  {line.Cents * line.Qty / 100m:C2}");
+            using var insert = Command("INSERT INTO web_holds VALUES ($id,$barcode,$qty,$expires)", tx);
+            insert.Parameters.AddWithValue("$expires", expires);
             insert.Parameters.AddWithValue("$id", order.Id.ToString());
             insert.Parameters.AddWithValue("$barcode", item.Barcode);
             insert.Parameters.AddWithValue("$qty", line.Qty);
             insert.ExecuteNonQuery();
         }
+        using var add = Command("""
+            INSERT INTO online_orders(id,created,expires,kind,customer,details,total,state)
+            VALUES($id,unixepoch(),$expires,$kind,$customer,$details,$total,'Open')
+            """,tx);
+        add.Parameters.AddWithValue("$id",order.Id.ToString());
+        add.Parameters.AddWithValue("$expires",expires);
+        add.Parameters.AddWithValue("$kind",order.Delivery ? "Delivery" : "Pickup");
+        add.Parameters.AddWithValue("$customer",order.Customer ?? "");
+        add.Parameters.AddWithValue("$details",string.Join(Environment.NewLine,
+            new[]{order.Phone,order.Address,order.Notes}.Where(x=>!string.IsNullOrWhiteSpace(x)).Concat(details)));
+        add.Parameters.AddWithValue("$total",order.TotalCents);
+        add.ExecuteNonQuery();
         tx.Commit();
         return true;
     }
 
-    internal void ReleaseWebHold(Guid id)
+    private void EnsureOnlineOrders(Microsoft.Data.Sqlite.SqliteTransaction tx)
     {
-        using var release = Command("DELETE FROM web_holds WHERE id=$id");
-        release.Parameters.AddWithValue("$id", id.ToString());
-        release.ExecuteNonQuery();
+        using var setup = Command("""
+            CREATE TABLE IF NOT EXISTS online_orders (
+                id TEXT PRIMARY KEY, created INTEGER, expires INTEGER, kind TEXT,
+                customer TEXT, details TEXT, total INTEGER, state TEXT);
+            CREATE INDEX IF NOT EXISTS online_created ON online_orders(created DESC);
+            UPDATE online_orders SET state='Expired' WHERE state='Open' AND expires<=unixepoch();
+            """,tx);
+        setup.ExecuteNonQuery();
     }
+
+    internal List<OnlineRow> OnlineOrders(bool history,int offset=0)
+    {
+        using var tx = connection.BeginTransaction(deferred:false);
+        EnsureOnlineOrders(tx);
+        using var query = Command("""
+            SELECT id,created,expires,kind,customer,details,total,state FROM online_orders
+            WHERE (state='Open')=$current ORDER BY created DESC,rowid DESC LIMIT 100 OFFSET $offset
+            """,tx);
+        query.Parameters.AddWithValue("$current",!history);
+        query.Parameters.AddWithValue("$offset",offset);
+        var list = new List<OnlineRow>();
+        using (var rows = query.ExecuteReader())
+            while(rows.Read()) list.Add(new(Guid.Parse(rows.GetString(0)),
+                DateTimeOffset.FromUnixTimeSeconds(rows.GetInt64(1)).LocalDateTime,
+                DateTimeOffset.FromUnixTimeSeconds(rows.GetInt64(2)).LocalDateTime,
+                rows.GetString(3),rows.GetString(4),rows.GetString(5),rows.GetInt64(6)/100m,rows.GetString(7)));
+        tx.Commit();
+        return list;
+    }
+
+    internal void ReleaseWebHold(Guid id) => CloseOnlineOrder(id,null);
+
+    internal bool CloseOnlineOrder(Guid id,bool? fulfilled)
+    {
+        using var tx = connection.BeginTransaction(deferred:false);
+        EnsureOnlineOrders(tx);
+        // Failed email releases the request ID for a retry. Staff actions retain history.
+        using var update = Command(fulfilled is null
+            ? "DELETE FROM online_orders WHERE id=$id AND state='Open'"
+            : "UPDATE online_orders SET state=$state WHERE id=$id AND state='Open'",tx);
+        update.Parameters.AddWithValue("$id",id.ToString());
+        if (fulfilled.HasValue) update.Parameters.AddWithValue("$state",fulfilled.Value?"Completed":"Cancelled");
+        if (update.ExecuteNonQuery()==0 && fulfilled.HasValue) return false;
+        using var release = Command("DELETE FROM web_holds WHERE id=$id",tx);
+        release.Parameters.AddWithValue("$id",id.ToString());
+        release.ExecuteNonQuery();
+        tx.Commit();
+        return true;
+    }
+}
+
+internal sealed record OnlineRow(Guid Id,DateTime Received,DateTime HoldUntil,string Type,string Customer,string Details,decimal Total,string Status)
+{
+    public string Reference => Id.ToString()[..8].ToUpperInvariant();
 }
