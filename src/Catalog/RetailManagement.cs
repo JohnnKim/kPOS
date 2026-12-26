@@ -33,21 +33,33 @@ internal sealed partial class RegisterData
         schema.ExecuteNonQuery();
     }
 
-    internal void SetPromotion(IEnumerable<string> barcodes, DateOnly start, DateOnly end, bool fixedPrice, decimal amount)
+    internal void SetPromotion(IEnumerable<string> barcodes, DateOnly start, DateOnly end, bool fixedPrice, decimal amount,
+        string saleName = "", IReadOnlyDictionary<string,long>? expectedPrices = null)
     {
+        saleName = saleName.Trim();
+        if (saleName.Length > 48 || saleName.Any(char.IsControl)) throw new ArgumentException("Check the sale name.");
         if (end < start || amount < 0 || amount > (fixedPrice ? 999999.99m : 100m) || decimal.Round(amount, 2) != amount)
             throw new ArgumentException("Check the dates and promotion amount.");
         using var transaction = connection.BeginTransaction(deferred: false);
         foreach (string barcode in barcodes.Distinct(StringComparer.OrdinalIgnoreCase))
         {
+            if (expectedPrices != null)
+            {
+                using var check = Command("SELECT unit_cents FROM products WHERE barcode=$barcode AND archived=0", transaction);
+                check.Parameters.AddWithValue("$barcode", barcode);
+                if (check.ExecuteScalar() is not long cents || cents != expectedPrices[barcode] ||
+                    amount <= 0 || (fixedPrice ? Cents(amount) >= cents : MoneyMath.Up(cents * amount / 10000m) >= cents / 100m))
+                    throw new ArgumentException("Check the current shelf prices and discount.");
+            }
             if (!CatalogDiscountAllowed(barcode, transaction))
                 throw new ArgumentException($"Discounts are disabled for {barcode}.");
             using var write = Command("""
-                INSERT INTO promotions (barcode, starts, ends, fixed_price, value)
-                VALUES ($barcode, $start, $end, $fixed, $value)
-                ON CONFLICT (barcode, starts, ends) DO UPDATE SET fixed_price=excluded.fixed_price, value=excluded.value
+                INSERT INTO promotions (barcode, starts, ends, fixed_price, value, sale_name)
+                VALUES ($barcode, $start, $end, $fixed, $value, $name)
+                ON CONFLICT (barcode, starts, ends) DO UPDATE SET fixed_price=excluded.fixed_price, value=excluded.value, sale_name=excluded.sale_name
                 """, transaction);
             write.Parameters.AddWithValue("$barcode", barcode);
+            write.Parameters.AddWithValue("$name", saleName);
             write.Parameters.AddWithValue("$start", Day(start));
             write.Parameters.AddWithValue("$end", Day(end));
             write.Parameters.AddWithValue("$fixed", fixedPrice);
@@ -57,7 +69,7 @@ internal sealed partial class RegisterData
         transaction.Commit();
     }
 
-    internal sealed record Promotion(string Barcode, string Item, string From, string Through, bool FixedPrice, long Value)
+    internal sealed record Promotion(string Barcode, string Item, string From, string Through, bool FixedPrice, long Value, string SaleName = "")
     {
         public string Offer => FixedPrice ? Sale.Money(Value / 100m) : $"{Value / 100m:0.##}% off";
     }
@@ -65,7 +77,7 @@ internal sealed partial class RegisterData
     internal List<Promotion> CurrentPromotions()
     {
         using var query = Command("""
-            SELECT p.barcode, i.description, p.starts, p.ends, p.fixed_price, p.value
+            SELECT p.barcode, i.description, p.starts, p.ends, p.fixed_price, p.value, p.sale_name
             FROM promotions p JOIN products i ON i.barcode=p.barcode
             WHERE ends >= $today ORDER BY p.starts, i.description COLLATE NOCASE
             """);
@@ -73,7 +85,7 @@ internal sealed partial class RegisterData
         using var rows = query.ExecuteReader();
         var result = new List<Promotion>();
         while (rows.Read()) result.Add(new(rows.GetString(0), rows.GetString(1), rows.GetString(2),
-            rows.GetString(3), rows.GetBoolean(4), rows.GetInt64(5)));
+            rows.GetString(3), rows.GetBoolean(4), rows.GetInt64(5), rows.GetString(6)));
         return result;
     }
 
@@ -81,9 +93,10 @@ internal sealed partial class RegisterData
     {
         using var query = Command("""
             DELETE FROM promotions WHERE barcode=$barcode AND starts=$start AND ends=$end
-                AND fixed_price=$fixed AND value=$value
+                AND fixed_price=$fixed AND value=$value AND sale_name=$name
             """);
         query.Parameters.AddWithValue("$barcode", entry.Barcode);
+        query.Parameters.AddWithValue("$name", entry.SaleName);
         query.Parameters.AddWithValue("$start", entry.From);
         query.Parameters.AddWithValue("$end", entry.Through);
         query.Parameters.AddWithValue("$fixed", entry.FixedPrice);

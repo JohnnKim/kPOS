@@ -12,7 +12,15 @@ When stock goes offline, the website can accept callback requests for up to 15 m
 
 The optional manual website connection runs with **Reports → Host Terminal**. It is off unless the kPOS process receives a 64-digit hexadecimal `KPOS_WEB_KEY`. Set it privately, choose a different port for the regular terminal host, then restart kPOS and start hosting.
 
-Only the website server should use this key. It can read active barcode, unit price in cents and available quantity, request temporary online holds, or release them. Its HTTP listener binds only to 127.0.0.1 port 48171. Use a private encrypted tunnel if the site runs elsewhere. Do not forward this port on the router.
+Only the website server should use this key. It can read active barcode, unit price in cents and available quantity, request or release temporary online holds, and write named promotions. Protect it like an administrator credential. Its HTTP listener binds only to 127.0.0.1 port 48171. Use a private encrypted tunnel if the site runs elsewhere. Do not forward this port on the router.
+
+## Named sales
+
+Stop the website, back up the store, update both programs and open kPOS once to migrate the database to version 20. Restart the paired website. Administrators can use **Account > Set promotions** to send a named percentage discount or fixed price for up to 100 matched items. The register checks the shelf prices and discount permissions before saving the group. An offer replaces an existing one with the same product and dates. The lowest active price wins.
+
+Review scheduled offers in **Set Promotions > Current promotions** in kPOS. Cancel there if needed. Check this list before retrying a website request that timed out. Promotions follow the open register business date, including after midnight.
+
+## Order holds
 
 Online availability uses the same counts, receipts, sales and returns as ordering. An unknown count is unavailable. A successful request holds units against other online orders for 30 minutes in the register database. The hold does not change physical inventory or prevent a cashier from selling the item. Set the goods aside when the email arrives and ring them up once at fulfillment.
 

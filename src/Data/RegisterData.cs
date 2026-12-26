@@ -363,6 +363,11 @@ internal sealed partial class RegisterData : IDisposable
             using var hideOrders = Command("ALTER TABLE purchase_orders ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)); PRAGMA user_version=19;", transaction);
             hideOrders.ExecuteNonQuery();
         }
+        if (currentVersion < 20)
+        {
+            using var sales = Command("ALTER TABLE promotions ADD COLUMN sale_name TEXT NOT NULL DEFAULT ''; PRAGMA user_version=20;", transaction);
+            sales.ExecuteNonQuery();
+        }
         transaction.Commit();
     }
 

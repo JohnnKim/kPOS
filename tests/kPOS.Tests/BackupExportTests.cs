@@ -30,7 +30,7 @@ public sealed class BackupExportTests
                 connection.Open();
                 connection.CreateCollation("ITEM_CODE", StringComparer.OrdinalIgnoreCase.Compare);
                 using var downgrade = connection.CreateCommand();
-                downgrade.CommandText = "ALTER TABLE purchase_orders DROP COLUMN hidden; PRAGMA user_version=18;";
+                downgrade.CommandText = "ALTER TABLE promotions DROP COLUMN sale_name; ALTER TABLE purchase_orders DROP COLUMN hidden; PRAGMA user_version=18;";
                 downgrade.ExecuteNonQuery();
             }
 

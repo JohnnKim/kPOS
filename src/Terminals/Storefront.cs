@@ -6,7 +6,9 @@ namespace Kpos;
 
 internal sealed record WebLine(string Barcode, int Qty, long Cents);
 internal sealed record WebOrder(Guid Id, WebLine[] Lines);
-internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents);
+internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents, string? SaleName = null);
+internal sealed record WebPromotionItem(string Barcode, long RegularCents);
+internal sealed record WebPromotion(string Name, DateOnly Start, DateOnly End, bool FixedPrice, int Value, WebPromotionItem[] Items);
 internal sealed class Storefront
 {
     internal const int Port = 48171;
@@ -37,6 +39,18 @@ internal sealed class Storefront
                 using (var data = RegisterData.OpenHomeConnection(database))
                     await response.WriteAsJsonAsync(data.WebAvailability());
                 break;
+            case ("POST", "/promotions"):
+                try
+                {
+                    var promotion = await request.ReadFromJsonAsync<WebPromotion>();
+                    using var data = RegisterData.OpenHomeConnection(database, false);
+                    response.StatusCode = promotion != null && data.TryWebPromotion(promotion) ? 204 : 409;
+                }
+                catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or NotSupportedException)
+                {
+                    response.StatusCode = 400;
+                }
+                break;
             case ("POST", "/hold"):
                 WebOrder? order;
                 try { order = await request.ReadFromJsonAsync<WebOrder>(); }
@@ -62,6 +76,20 @@ internal sealed class Storefront
 
 internal sealed partial class RegisterData
 {
+    internal bool TryWebPromotion(WebPromotion offer)
+    {
+        if (string.IsNullOrWhiteSpace(offer.Name) || offer.Start == default || offer.End < CurrentBusinessDate() ||
+            offer.Items is not { Length: > 0 and <= 100 } ||
+            offer.Items.Any(i => i == null || string.IsNullOrWhiteSpace(i.Barcode) || i.RegularCents <= 0)) return false;
+        try
+        {
+            var prices = offer.Items.ToDictionary(i => i.Barcode, i => i.RegularCents, StringComparer.OrdinalIgnoreCase);
+            SetPromotion(prices.Keys, offer.Start, offer.End, offer.FixedPrice, offer.Value / 100m, offer.Name, prices);
+            return true;
+        }
+        catch (ArgumentException) { return false; }
+    }
+
     // Holds only reduce online availability. The register owns all physical movements.
     internal WebStock[] WebAvailability(Microsoft.Data.Sqlite.SqliteTransaction? transaction = null)
     {
@@ -87,11 +115,13 @@ internal sealed partial class RegisterData
         var items = ReadOrderItems(day, day, day, transaction);
         var products = items.ToDictionary(x => x.Product.Barcode, x => x.Product, StringComparer.OrdinalIgnoreCase);
         var prices = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         using var offers = Command("""
-            SELECT p.barcode, p.fixed_price, p.value FROM promotions p
+            SELECT p.barcode, p.fixed_price, p.value, p.sale_name FROM promotions p
             LEFT JOIN product_details d ON d.barcode=p.barcode
             WHERE $day BETWEEN p.starts AND p.ends
               AND coalesce(json_extract(d.settings_json, '$.DiscountAllowed'), 1) != 0
+            ORDER BY p.starts DESC, p.ends ASC
             """, transaction);
         offers.Parameters.AddWithValue("$day", Day(day));
         using var active = offers.ExecuteReader();
@@ -99,12 +129,14 @@ internal sealed partial class RegisterData
         {
             if (!products.TryGetValue(active.GetString(0), out var product)) continue;
             decimal price = PromotionPrice(product, active.GetBoolean(1), active.GetInt64(2));
-            prices[product.Barcode] = Math.Min(prices.GetValueOrDefault(product.Barcode, product.UnitPrice), price);
+            if (price >= prices.GetValueOrDefault(product.Barcode, product.UnitPrice)) continue;
+            prices[product.Barcode] = price;
+            names[product.Barcode] = active.GetString(3);
         }
         return items.Select(x => new WebStock(x.Product.Barcode,
             Math.Max(0, (x.OnHand ?? 0) - held.GetValueOrDefault(x.Product.Barcode)),
             (long)(prices.GetValueOrDefault(x.Product.Barcode, x.Product.UnitPrice) * 100),
-            (long)(x.Product.UnitPrice * 100))).ToArray();
+            (long)(x.Product.UnitPrice * 100), names.GetValueOrDefault(x.Product.Barcode))).ToArray();
     }
 
     internal bool TryWebHold(WebOrder order)

@@ -66,6 +66,8 @@ Use **kPOS 0.1.4 or later** and **Mountain Dew Liquor Server v1.0.2 or later** u
 5. Run **Start Store with kPOS.cmd** from the extracted folder. It remembers the map and creates a private website key if needed. Keep the console open. Future starts can use **Start Store.cmd**. Use **Automatic Start.cmd** to enable or disable launch at Windows sign-in.
 6. Open [the local storefront](http://127.0.0.1:4000). Compare a mapped product’s price and stock with **F3** in kPOS. Check a promotion if available. In [the catalog status response](http://127.0.0.1:4000/api/catalog), look for `"linked":true` and `"mode":"ready"`. Check again after closing the register. Allow a few seconds for refresh.
 
+**Named sales** require updated builds of both programs. Open kPOS once before restarting the paired server. Website administrators can then use **Account > Set promotions**. Review or cancel the offers under **Current promotions** in kPOS. See [named sales](docs/Storefront.md#named-sales).
+
 **Before taking orders**, finish [admin sign-in and order email setup](https://github.com/JohnnKim/mountain-dew#start-the-windows-server). A confirmed online request holds stock against other website orders for 30 minutes. In-store sales can still use those units. Set goods aside and ring the sale once at pickup or delivery.
 
 **Troubleshooting**

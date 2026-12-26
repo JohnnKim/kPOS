@@ -152,6 +152,7 @@ internal sealed class ItemSelectionForm : PosForm
         var copies = new NumericUpDown { Minimum = 1, Maximum = 100, Value = 1, Width = 80 };
         if (labels) HomeTerminalView.Row(layout, PosView.FilterRow(RowLabel("Labels per item"), copies));
         else HomeTerminalView.Row(layout, PosView.FilterRow(RowLabel("From"), start, RowLabel("Through"), end, RowLabel("Discount type"), mode, valueLabel, amount));
+        var saleName = new TextBox { Width = 260, MaxLength = 48, PlaceholderText = "Sale name (optional)", AccessibleName = "Sale name" };
         var apply = PosView.Button(labels ? "Preview labels" : "Save Promotion", primary: true);
         apply.Click += (_, _) =>
         {
@@ -161,7 +162,7 @@ internal sealed class ItemSelectionForm : PosForm
                 if (labels) BarcodeSheet.Preview(this, products.Where(p => selected.Contains(p.Barcode)), (int)copies.Value);
                 else
                 {
-                    data.SetPromotion(selected, DateOnly.FromDateTime(start.Value), DateOnly.FromDateTime(end.Value), mode.SelectedIndex == 1, amount.Value);
+                    data.SetPromotion(selected, DateOnly.FromDateTime(start.Value), DateOnly.FromDateTime(end.Value), mode.SelectedIndex == 1, amount.Value, saleName.Text);
                     DialogResult = DialogResult.OK;
                 }
             }
@@ -202,7 +203,7 @@ internal sealed class ItemSelectionForm : PosForm
             void RefreshOffers()
             {
                 offers = data.CurrentPromotions();
-                list.DataSource = offers.Select(p => new { p.Barcode, p.Item, p.From, p.Through, p.Offer }).ToArray();
+                list.DataSource = offers.Select(p => new { p.Barcode, p.Item, Sale = p.SaleName, p.From, p.Through, p.Offer }).ToArray();
                 active.Clear();
                 active.UnionWith(offers.Where(p => string.CompareOrdinal(p.From, today) <= 0).Select(p => p.Barcode));
                 selected.ExceptWith(active);
@@ -227,7 +228,7 @@ internal sealed class ItemSelectionForm : PosForm
             RefreshOffers();
             window.ShowDialog(this);
         };
-        HomeTerminalView.Row(layout, labels ? HomeTerminalView.Actions(apply) : HomeTerminalView.Actions(apply, current));
+        HomeTerminalView.Row(layout, labels ? HomeTerminalView.Actions(apply) : HomeTerminalView.Actions(saleName, apply, current));
         Controls.Add(layout);
         Shown += (_, _) => search.Focus();
     }

@@ -44,6 +44,9 @@ public sealed class WebsitePairingTests
               if(fs.existsSync(path.join(__dirname,'fail'))) throw Error('Simulated mail outage');
               fs.appendFileSync(path.join(__dirname,'sent'),'1');
             }});
+            process.env.JWT_SECRET=require('node:crypto').randomUUID();
+            const token=requireServer('jsonwebtoken').sign({isAdmin:true},process.env.JWT_SECRET,{expiresIn:'5m'});
+            fs.writeFileSync(path.join(__dirname,'admin-test'),token);
             const cp=require('node:child_process'), spawn=cp.spawn;
             cp.spawn=(exe,args,options)=>{
               options.env.KPOS_TEST_WORKER_SETTINGS=path.join(process.env.LOCALAPPDATA,'kPOS','installation-folder.txt');
@@ -111,6 +114,15 @@ public sealed class WebsitePairingTests
             await Check(4);
             db.SaveInventoryEntry(beer.Barcode,day,InventoryEntry.Received,3);
             await Check(7);
+            var offer = new { name="Sunday Sale", start=day, end=day, fixedPrice=true, value=375,
+                items=new[]{new {sku="A", regularCents=1199}} };
+            Assert.AreEqual(401,(int)(await http.PostAsJsonAsync("/api/promotions",offer)).StatusCode);
+            http.DefaultRequestHeaders.Authorization=new("Bearer",File.ReadAllText(Path.Combine(home,"admin-test")));
+            (await http.PostAsJsonAsync("/api/promotions",offer)).EnsureSuccessStatusCode();
+            Assert.AreEqual(3.75m,db.CheckoutProduct(beer).UnitPrice);
+            var updated=await http.GetFromJsonAsync<JsonElement>("/api/catalog");
+            Assert.AreEqual("Sunday Sale",updated.GetProperty("data")[0].GetProperty("saleName").GetString());
+            Assert.AreEqual("3.75",updated.GetProperty("data")[0].GetProperty("price").GetString());
         }
         finally
         {

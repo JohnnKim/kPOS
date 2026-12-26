@@ -8,6 +8,27 @@ namespace Kpos.Tests;
 public sealed class StorefrontTests
 {
     [TestMethod]
+    public void NamedWebsiteSaleIsAtomicAndUsesCheckoutPrices()
+    {
+        using var data = new RegisterData(":memory:", Product.TrainingCatalog);
+        var day = data.CurrentBusinessDate();
+        var p = data.ListProducts().First(x => x.UnitPrice > 1m);
+        var item = new WebPromotionItem(p.Barcode, (long)(p.UnitPrice * 100));
+        var promo = new WebPromotion("Sunday Sale",day,day,false,1500,[item]);
+        Assert.IsFalse(data.TryWebPromotion(promo with { Items = [item,new("missing",100)] }));
+        Assert.IsFalse(data.TryWebPromotion(promo with { Value = 10000 }));
+        Assert.AreEqual(0,data.CurrentPromotions().Count);
+        Assert.IsTrue(data.TryWebPromotion(promo));
+        var stock = data.WebAvailability().Single(s => s.Barcode == p.Barcode);
+        Assert.AreEqual("Sunday Sale",stock.SaleName);
+        Assert.AreEqual(data.CheckoutProduct(p).UnitPrice,stock.Cents / 100m);
+        var original = data.CurrentPromotions().Single();
+        Assert.IsTrue(data.TryWebPromotion(promo with { Name = "Father's Day Sale" }));
+        Assert.IsFalse(data.CancelPromotion(original));
+        Assert.AreEqual("Father's Day Sale",data.CurrentPromotions().Single().SaleName);
+    }
+
+    [TestMethod]
     public void ReplacingCatalogDoesNotCarryWebsiteHoldsIntoReusedBarcodes()
     {
         using var db = new RegisterData(":memory:", Product.TrainingCatalog);
