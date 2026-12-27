@@ -51,7 +51,9 @@ If pairing fails, confirm the host is still running, the address is reachable an
 
 ## Pair the website with kPOS on the store PC
 
-Use **kPOS 0.1.7 or later** and **Mountain Dew Liquor Server v1.0.15 or later** under the same Windows account. The website starts its own stock connection. You can close the register and Host Terminal after setup. Leave the website server running.
+Use **kPOS 0.1.8 or later** and **Mountain Dew Liquor Server v1.0.16 or later** under the same Windows account. The website starts its own stock connection. You can close the register and Host Terminal after setup. Leave the website server running.
+
+In website admin view, open **Edit** on a product. Check the barcode before saving. For an unmatched product in automatic pairing mode, enter an unused kPOS barcode and choose **Review match**. Only link the same product and pack size. **On hand** includes reserved units. A save updates the register description, size, shelf price and physical count. Category, pack label and image are storefront details stored with the link. Save shelf changes before publishing a named promotion. Reopen the editor if another sale or edit changed the item.
 
 1. Install [kPOS](https://github.com/JohnnKim/kPOS/releases/latest/download/kPOS-Setup.exe) and open the store register once. Check the store catalog, prices and counts in **Item Lookup**. If upgrading, stop the website first and back up both the register and the website data folder.
 2. Download the Windows x64 ZIP from [Mountain Dew Liquor Server releases](https://github.com/JohnnKim/mountain-dew/releases/latest). Extract **all** files into a permanent folder. Run **Start Store.cmd** once to create the private data folder. Stop it with **Ctrl+C** before editing files.

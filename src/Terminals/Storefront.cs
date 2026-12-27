@@ -7,7 +7,10 @@ namespace Kpos;
 internal sealed record WebLine(string Barcode, int Qty, long Cents);
 internal sealed record WebOrder(Guid Id, WebLine[] Lines, string? Customer = null, bool Delivery = false,
     string? Phone = null, string? Address = null, string? Notes = null, long TotalCents = 0);
-internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents, string? SaleName = null, string? Code = null, string? Name = null, string? Size = null);
+internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents, string? SaleName = null, string? Code = null, string? Name = null, string? Size = null,
+    long? OnHand = null, long Held = 0, WebListing? Listing = null);
+internal sealed record WebListing(string Sku, string Category, string Pack, string Image);
+internal sealed record WebEdit(WebStock Expected, WebListing Listing, string Name, string Size, long Cents, long? Inventory);
 internal sealed record WebPromotionItem(string Barcode, long RegularCents);
 internal sealed record WebPromotion(string Name, DateOnly Start, DateOnly End, bool FixedPrice, int Value, WebPromotionItem[] Items);
 internal sealed class Storefront
@@ -36,6 +39,22 @@ internal sealed class Storefront
         var request = context.Request;
         switch (request.Method, request.Path.Value)
         {
+            case ("GET", "/revision"):
+                using (var data = RegisterData.OpenHomeConnection(database))
+                    await response.WriteAsJsonAsync(data.WebRevision());
+                break;
+            case ("POST", "/product"):
+                try
+                {
+                    var edit = await request.ReadFromJsonAsync<WebEdit>();
+                    using var data = RegisterData.OpenHomeConnection(database, false);
+                    response.StatusCode = edit != null && data.TryWebEdit(edit) ? 204 : 409;
+                }
+                catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
+                {
+                    response.StatusCode = 400;
+                }
+                break;
             case ("GET", "/stock"):
                 using (var data = RegisterData.OpenHomeConnection(database))
                     await response.WriteAsJsonAsync(data.WebAvailability());
@@ -77,6 +96,71 @@ internal sealed class Storefront
 
 internal sealed partial class RegisterData
 {
+    internal string WebRevision()
+    {
+        using var exists = Command("SELECT 1 FROM sqlite_master WHERE name='web_holds'");
+        using var holds = Command("SELECT count(*) FROM web_holds WHERE expires > unixepoch()");
+        return $"{Revision()}-{CurrentBusinessDate():yyyyMMdd}-{(exists.ExecuteScalar() == null ? 0 : holds.ExecuteScalar())}";
+    }
+
+    internal bool TryWebEdit(WebEdit edit)
+    {
+        var listing = edit.Listing;
+        if (edit.Expected == null || listing == null || string.IsNullOrWhiteSpace(listing.Sku) ||
+            string.IsNullOrWhiteSpace(edit.Name) || edit.Name.Length > 200 || edit.Size is null or {Length: > 80} ||
+            edit.Cents is < 1 or > 99999999 || listing.Category == null || listing.Pack == null || listing.Image == null)
+            return false;
+        using var tx = connection.BeginTransaction(deferred: false);
+        var expected = edit.Expected;
+        var original = FindProduct(expected.Barcode, tx);
+        if (original == null || WebAvailability(tx).SingleOrDefault(x => x.Barcode == expected.Barcode) != expected ||
+            expected.Listing != null && expected.Listing.Sku != listing.Sku) return false;
+
+        using var setup = Command("""
+            CREATE TABLE IF NOT EXISTS web_listing (
+                barcode TEXT PRIMARY KEY COLLATE ITEM_CODE, sku TEXT UNIQUE NOT NULL,
+                category TEXT NOT NULL, pack TEXT NOT NULL, image TEXT NOT NULL
+            )
+            """, tx);
+        setup.ExecuteNonQuery();
+        using var bind = Command("""
+            INSERT INTO web_listing VALUES ($barcode,$sku,$category,$pack,$image)
+            ON CONFLICT(barcode) DO UPDATE SET category=$category,pack=$pack,image=$image WHERE sku=$sku
+            ON CONFLICT(sku) DO NOTHING
+            """, tx);
+        bind.Parameters.AddWithValue("$barcode", expected.Barcode);
+        bind.Parameters.AddWithValue("$sku", listing.Sku);
+        bind.Parameters.AddWithValue("$category", listing.Category);
+        bind.Parameters.AddWithValue("$pack", listing.Pack);
+        bind.Parameters.AddWithValue("$image", listing.Image);
+        if (bind.ExecuteNonQuery() != 1) return false;
+
+        var updated = original with { Description = edit.Name.Trim(), Size = edit.Size.Trim(), UnitPrice = edit.Cents / 100m };
+        if (updated != original && SaveProductInTransaction(updated, original, tx) != null) return false;
+        if (edit.Inventory != expected.OnHand)
+        {
+            if (edit.Inventory is not long target || target < expected.Held || target > 99999999) return false;
+            // Inventory counts are opening balances. Preserve the day's receipts and sales.
+            using var count = Command("""
+                INSERT INTO inventory_counts(barcode,business_date,units)
+                VALUES ($barcode,$day,$target +
+                    coalesce((SELECT sum(l.quantity*l.units_per_pack) FROM sale_lines l JOIN sales s ON s.id=l.sale_id
+                        WHERE l.barcode=$barcode AND s.business_date=$day AND l.kind='Product'),0)
+                    - coalesce((SELECT units FROM inventory_receipts WHERE barcode=$barcode AND business_date=$day),0))
+                ON CONFLICT(barcode,business_date) DO UPDATE SET units=excluded.units
+                """, tx);
+            count.Parameters.AddWithValue("$barcode", expected.Barcode);
+            count.Parameters.AddWithValue("$day", Day(OpenBusinessDate(DateOnly.FromDateTime(DateTime.Today), tx)));
+            count.Parameters.AddWithValue("$target", target);
+            try { count.ExecuteNonQuery(); }
+            catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode == 19) { return false; }
+        }
+        using var bump = Command("UPDATE data_revision SET revision=revision+1 WHERE id=1", tx);
+        bump.ExecuteNonQuery();
+        tx.Commit();
+        return true;
+    }
+
     internal bool TryWebPromotion(WebPromotion offer)
     {
         if (string.IsNullOrWhiteSpace(offer.Name) || offer.Start == default || offer.End < CurrentBusinessDate() ||
@@ -112,6 +196,14 @@ internal sealed partial class RegisterData
             using var rows = query.ExecuteReader();
             while (rows.Read()) held[rows.GetString(0)] = rows.GetInt64(1);
         }
+        var listings = new Dictionary<string, WebListing>(StringComparer.OrdinalIgnoreCase);
+        using var linked = Command("SELECT 1 FROM sqlite_master WHERE name='web_listing'", transaction);
+        if (linked.ExecuteScalar() != null)
+        {
+            using var query = Command("SELECT barcode,sku,category,pack,image FROM web_listing", transaction);
+            using var rows = query.ExecuteReader();
+            while (rows.Read()) listings[rows.GetString(0)] = new(rows.GetString(1), rows.GetString(2), rows.GetString(3), rows.GetString(4));
+        }
         // Read active offers once per stock snapshot, including overlaps.
         var items = ReadOrderItems(day, day, day, transaction);
         var products = items.ToDictionary(x => x.Product.Barcode, x => x.Product, StringComparer.OrdinalIgnoreCase);
@@ -137,7 +229,8 @@ internal sealed partial class RegisterData
         return items.Select(x => new WebStock(x.Product.Barcode,
             Math.Max(0, (x.OnHand ?? 0) - held.GetValueOrDefault(x.Product.Barcode)),
             (long)(prices.GetValueOrDefault(x.Product.Barcode, x.Product.UnitPrice) * 100),
-            (long)(x.Product.UnitPrice * 100), names.GetValueOrDefault(x.Product.Barcode), x.Product.Code, x.Product.Description, x.Product.Size)).ToArray();
+            (long)(x.Product.UnitPrice * 100), names.GetValueOrDefault(x.Product.Barcode), x.Product.Code, x.Product.Description, x.Product.Size,
+            x.OnHand, held.GetValueOrDefault(x.Product.Barcode), listings.GetValueOrDefault(x.Product.Barcode))).ToArray();
     }
 
     internal bool TryWebHold(WebOrder order)

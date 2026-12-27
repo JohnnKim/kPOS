@@ -8,6 +8,26 @@ namespace Kpos.Tests;
 public sealed class StorefrontTests
 {
     [TestMethod]
+    public void EditRespectsReservationsAndRejectsStalePriceOrCount()
+    {
+        using var db=new RegisterData(":memory:",Product.TrainingCatalog);
+        var p=db.FindProduct("101")!;
+        db.SaveInventoryEntry(p.Barcode,db.CurrentBusinessDate(),InventoryEntry.OpeningCount,4);
+        WebStock Stock()=>db.WebAvailability().Single(x=>x.Barcode==p.Barcode);
+        var edit=new WebEdit(Stock(),new("A","Beer","6",""),"Updated",p.Size,1250,8);
+        var revision=db.WebRevision();
+        Assert.IsTrue(db.TryWebHold(new WebOrder(Guid.NewGuid(),[new(p.Barcode,2,1199)])));
+        Assert.AreNotEqual(revision,db.WebRevision());
+        Assert.IsFalse(db.TryWebEdit(edit));
+        Assert.IsFalse(db.TryWebEdit(edit with {Expected=Stock(), Inventory=1}));
+        Assert.AreEqual(p,db.FindProduct(p.Barcode));
+        Assert.IsTrue(db.TryWebEdit(edit with {Expected=Stock()}));
+        Assert.AreEqual(6L,Stock().Qty);
+        Assert.AreEqual(1250L,Stock().RegularCents);
+        Assert.AreEqual("A",Stock().Listing!.Sku);
+    }
+
+    [TestMethod]
     public void MissedPickupExpiresWithoutCreatingPhysicalStock()
     {
         var root=Directory.CreateTempSubdirectory("kpos-expiry-");

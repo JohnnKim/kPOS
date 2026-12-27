@@ -99,10 +99,21 @@ public sealed class WebsitePairingTests
                 Assert.Fail($"Expected {expected} online units. Last response: {last}");
             }
             await Check(6);
+            using var changes=await http.GetStreamAsync("/api/changes");
+            using var reader=new StreamReader(changes);
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            async Task WaitForChange()
+            {
+                while (await reader.ReadLineAsync(timeout.Token) is string line)
+                    if (line=="data: changed") return;
+                Assert.Fail("Stream closed before a stock change.");
+            }
+            await WaitForChange();
             var sale=new Sale();
             sale.Add(db.CheckoutProduct(beer),false);
             var totals=sale.GetTotals(db.TaxRate);
             db.RecordSale(Guid.NewGuid(),DateTimeOffset.Now,sale,totals,new Payment(PaymentMethod.Cash,totals.Total));
+            await WaitForChange();
             await Check(5);
             object Order() => new { id=Guid.NewGuid(), pickupName="Test", deliveryOpt="instore",
                 items=new[]{new {sku="A",qty=1,price=4.99m}},total=5.13m };
@@ -127,6 +138,17 @@ public sealed class WebsitePairingTests
             var updated=await http.GetFromJsonAsync<JsonElement>("/api/catalog");
             Assert.AreEqual("Sunday Sale",updated.GetProperty("data")[0].GetProperty("saleName").GetString());
             Assert.AreEqual("3.75",updated.GetProperty("data")[0].GetProperty("price").GetString());
+            var details=await http.GetFromJsonAsync<JsonElement>("/api/register-product?sku=A");
+            Assert.AreEqual(8L,details.GetProperty("inventory").GetInt64());
+            var edit=new {sku="A",version=details.GetProperty("version").GetString(),name="New Ale",category="Beer",
+                price="12.75",inventory=12,container_size="12 oz",pack_size="6",image=""};
+            (await http.PostAsJsonAsync("/api/update-product",edit)).EnsureSuccessStatusCode();
+            Assert.AreEqual(409,(int)(await http.PostAsJsonAsync("/api/update-product",edit)).StatusCode);
+            var row=(await http.GetFromJsonAsync<JsonElement>("/api/catalog")).GetProperty("data")[0];
+            Assert.AreEqual("New Ale",row.GetProperty("name").GetString());
+            Assert.AreEqual("3.75",row.GetProperty("price").GetString());
+            Assert.AreEqual(11L,row.GetProperty("inventory").GetInt64());
+            Assert.AreEqual(12.75m,db.FindProduct(beer.Barcode)!.UnitPrice);
         }
         finally
         {

@@ -63,6 +63,8 @@ internal sealed partial class RegisterData
         if (replaceAllData)
         {
             // Holds are created lazily and belong to the catalog being replaced.
+            using var listings = Command("SELECT 1 FROM sqlite_master WHERE name='web_listing'", tx);
+            if (listings.ExecuteScalar() != null) Run("DELETE FROM web_listing;");
             using var online = Command("SELECT 1 FROM sqlite_master WHERE type='table' AND name='online_orders'", tx);
             if (online.ExecuteScalar() != null) Run("DELETE FROM online_orders;");
             using var holds = Command("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_holds'", tx);
