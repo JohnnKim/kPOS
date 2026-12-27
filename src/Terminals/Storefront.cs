@@ -8,9 +8,10 @@ internal sealed record WebLine(string Barcode, int Qty, long Cents);
 internal sealed record WebOrder(Guid Id, WebLine[] Lines, string? Customer = null, bool Delivery = false,
     string? Phone = null, string? Address = null, string? Notes = null, long TotalCents = 0);
 internal sealed record WebStock(string Barcode, long Qty, long Cents, long RegularCents, string? SaleName = null, string? Code = null, string? Name = null, string? Size = null,
-    long? OnHand = null, long Held = 0, WebListing? Listing = null);
+    long? OnHand = null, long Held = 0, WebListing? Listing = null, string? Brand = null, string? ProductType = null);
 internal sealed record WebListing(string Sku, string Category, string Pack, string Image);
-internal sealed record WebEdit(WebStock Expected, WebListing Listing, string Name, string Size, long Cents, long? Inventory);
+internal sealed record WebEdit(WebStock Expected, WebListing Listing, string Name, string Size, long Cents, long? Inventory,
+    string? Brand = null, string? ProductType = null);
 internal sealed record WebPromotionItem(string Barcode, long RegularCents);
 internal sealed record WebPromotion(string Name, DateOnly Start, DateOnly End, bool FixedPrice, int Value, WebPromotionItem[] Items);
 internal sealed class Storefront
@@ -58,6 +59,23 @@ internal sealed class Storefront
             case ("GET", "/stock"):
                 using (var data = RegisterData.OpenHomeConnection(database))
                     await response.WriteAsJsonAsync(data.WebAvailability());
+                break;
+            case ("GET", "/promotions"):
+                using (var data = RegisterData.OpenHomeConnection(database))
+                    await response.WriteAsJsonAsync(data.CurrentPromotions());
+                break;
+            case ("DELETE", "/promotions"):
+                try
+                {
+                    var offer = await request.ReadFromJsonAsync<RegisterData.Promotion>();
+                    using var data = RegisterData.OpenHomeConnection(database, false);
+                    response.StatusCode = offer?.Barcode != null && offer.SaleName != null &&
+                        offer.From != null && offer.Through != null && data.CancelPromotion(offer) ? 204 : 409;
+                }
+                catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    response.StatusCode = 400;
+                }
                 break;
             case ("POST", "/promotions"):
                 try
@@ -137,6 +155,18 @@ internal sealed partial class RegisterData
 
         var updated = original with { Description = edit.Name.Trim(), Size = edit.Size.Trim(), UnitPrice = edit.Cents / 100m };
         if (updated != original && SaveProductInTransaction(updated, original, tx) != null) return false;
+        if (edit.Brand is {Length: > 100} || edit.ProductType is {Length: > 100}) return false;
+        if (edit.Brand != null || edit.ProductType != null)
+        {
+            using var details = Command("""
+                INSERT INTO product_details(barcode,brand,product_type) VALUES($barcode,$brand,$type)
+                ON CONFLICT(barcode) DO UPDATE SET brand=excluded.brand, product_type=excluded.product_type
+                """, tx);
+            details.Parameters.AddWithValue("$barcode", expected.Barcode);
+            details.Parameters.AddWithValue("$brand", (edit.Brand ?? expected.Brand ?? "").Trim());
+            details.Parameters.AddWithValue("$type", (edit.ProductType ?? expected.ProductType ?? "").Trim());
+            details.ExecuteNonQuery();
+        }
         if (edit.Inventory != expected.OnHand)
         {
             if (edit.Inventory is not long target || target < expected.Held || target > 99999999) return false;
@@ -196,6 +226,10 @@ internal sealed partial class RegisterData
             using var rows = query.ExecuteReader();
             while (rows.Read()) held[rows.GetString(0)] = rows.GetInt64(1);
         }
+        var details = new Dictionary<string, (string Brand, string Type)>(StringComparer.OrdinalIgnoreCase);
+        using (var query = Command("SELECT barcode,brand,product_type FROM product_details", transaction))
+        using (var rows = query.ExecuteReader())
+            while (rows.Read()) details[rows.GetString(0)] = (rows.GetString(1), rows.GetString(2));
         var listings = new Dictionary<string, WebListing>(StringComparer.OrdinalIgnoreCase);
         using var linked = Command("SELECT 1 FROM sqlite_master WHERE name='web_listing'", transaction);
         if (linked.ExecuteScalar() != null)
@@ -230,7 +264,8 @@ internal sealed partial class RegisterData
             Math.Max(0, (x.OnHand ?? 0) - held.GetValueOrDefault(x.Product.Barcode)),
             (long)(prices.GetValueOrDefault(x.Product.Barcode, x.Product.UnitPrice) * 100),
             (long)(x.Product.UnitPrice * 100), names.GetValueOrDefault(x.Product.Barcode), x.Product.Code, x.Product.Description, x.Product.Size,
-            x.OnHand, held.GetValueOrDefault(x.Product.Barcode), listings.GetValueOrDefault(x.Product.Barcode))).ToArray();
+            x.OnHand, held.GetValueOrDefault(x.Product.Barcode), listings.GetValueOrDefault(x.Product.Barcode),
+            details.GetValueOrDefault(x.Product.Barcode).Brand, details.GetValueOrDefault(x.Product.Barcode).Type)).ToArray();
     }
 
     internal bool TryWebHold(WebOrder order)

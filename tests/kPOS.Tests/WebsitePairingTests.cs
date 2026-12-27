@@ -140,15 +140,23 @@ public sealed class WebsitePairingTests
             Assert.AreEqual("3.75",updated.GetProperty("data")[0].GetProperty("price").GetString());
             var details=await http.GetFromJsonAsync<JsonElement>("/api/register-product?sku=A");
             Assert.AreEqual(8L,details.GetProperty("inventory").GetInt64());
-            var edit=new {sku="A",version=details.GetProperty("version").GetString(),name="New Ale",category="Beer",
+            var edit=new {sku="A",version=details.GetProperty("version").GetString(),name="New Ale",category="Beer",brand="Alpine",type="IPA",
                 price="12.75",inventory=12,container_size="12 oz",pack_size="6",image=""};
             (await http.PostAsJsonAsync("/api/update-product",edit)).EnsureSuccessStatusCode();
             Assert.AreEqual(409,(int)(await http.PostAsJsonAsync("/api/update-product",edit)).StatusCode);
             var row=(await http.GetFromJsonAsync<JsonElement>("/api/catalog")).GetProperty("data")[0];
+            Assert.AreEqual("Alpine",row.GetProperty("brand").GetString());
+            Assert.AreEqual("IPA",row.GetProperty("type").GetString());
+            Assert.IsFalse(row.TryGetProperty("barcode",out _));
             Assert.AreEqual("New Ale",row.GetProperty("name").GetString());
             Assert.AreEqual("3.75",row.GetProperty("price").GetString());
             Assert.AreEqual(11L,row.GetProperty("inventory").GetInt64());
             Assert.AreEqual(12.75m,db.FindProduct(beer.Barcode)!.UnitPrice);
+            var promo=details.GetProperty("offers")[0];
+            using var cancel=new HttpRequestMessage(HttpMethod.Delete,"/api/promotions")
+                {Content=JsonContent.Create(new {sku="A",offer=promo})};
+            (await http.SendAsync(cancel)).EnsureSuccessStatusCode();
+            Assert.AreEqual(0,db.CurrentPromotions().Count);
         }
         finally
         {

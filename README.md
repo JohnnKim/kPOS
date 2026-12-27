@@ -51,9 +51,13 @@ If pairing fails, confirm the host is still running, the address is reachable an
 
 ## Pair the website with kPOS on the store PC
 
-Use **kPOS 0.1.8 or later** and **Mountain Dew Liquor Server v1.0.16 or later** under the same Windows account. The website starts its own stock connection. You can close the register and Host Terminal after setup. Leave the website server running.
+Use **kPOS 0.1.9 or later** and **Mountain Dew Liquor Server v1.0.17 or later** under the same Windows account. The website starts its own stock connection. You can close the register and Host Terminal after setup. Leave the website server running.
 
-In website admin view, open **Edit** on a product. Check the barcode before saving. For an unmatched product in automatic pairing mode, enter an unused kPOS barcode and choose **Review match**. Only link the same product and pack size. **On hand** includes reserved units. A save updates the register description, size, shelf price and physical count. Category, pack label and image are storefront details stored with the link. Save shelf changes before publishing a named promotion. Reopen the editor if another sale or edit changed the item.
+With automatic pairing, open **Account → Register catalog → Review register catalog**. Check the totals before choosing **Use register catalog**. This lists all active register items except hidden products. Existing matches keep their website IDs. Unmatched older listings stay in the original file. Review again to add new barcodes or choose **Restore original list** to go back. Restoring the list leaves register edits in place.
+
+Open **Edit** on a product to update the description, brand, type, size, shelf price and physical count. **On hand** includes reserved units. Category, pack label and picture are website details. Choose a JPEG, PNG or WebP up to 5 MB, or select **Use illustration**. Back up the server data folder including **product-uploads** and **website-recovery**. Save shelf changes before publishing a promotion. Active and scheduled offers can be canceled in the editor. If your session expires, sign back in there and retry.
+
+For the original list, use **Show all → Unmatched only** in a department. In automatic pairing mode, review an unused barcode in the editor and check the product and pack before linking.
 
 1. Install [kPOS](https://github.com/JohnnKim/kPOS/releases/latest/download/kPOS-Setup.exe) and open the store register once. Check the store catalog, prices and counts in **Item Lookup**. If upgrading, stop the website first and back up both the register and the website data folder.
 2. Download the Windows x64 ZIP from [Mountain Dew Liquor Server releases](https://github.com/JohnnKim/mountain-dew/releases/latest). Extract **all** files into a permanent folder. Run **Start Store.cmd** once to create the private data folder. Stop it with **Ctrl+C** before editing files.
